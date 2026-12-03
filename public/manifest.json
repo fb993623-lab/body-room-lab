@@ -1,0 +1,18 @@
+{
+  "name": "Body Room Lab — Personal Training",
+  "short_name": "Body Room Lab",
+  "description": "Agenda appuntamenti, schede di allenamento e monitoraggio carichi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

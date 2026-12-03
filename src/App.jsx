@@ -29,7 +29,7 @@ import {
   Settings,
   UserCheck,
   ShieldCheck,
-  AlertCircle
+  ClipboardPaste
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -148,6 +148,34 @@ const SEED_HISTORY = [
   { id: 'h7', clientId: 'c2', exerciseName: 'Goblet Squat', weight: 20, reps: '12', date: getTodayStr(-2) }
 ];
 
+const parseExerciseLine = (rawLine, idx) => {
+  let line = rawLine.replace(/^[-•*▪◦\d.)]+\s*/, '').trim();
+
+  const setsRepsMatch = line.match(/(\d+)\s*[xX×]\s*([\d\-–\/a-zA-Z"]+)/);
+  const restMatch = line.match(/(?:rec\.?|recupero|pausa)?\s*(\d+\s*(?:''|"|'|sec|s|min|m))\b/i);
+  const weightMatch = line.match(/(\d+(?:[.,]\d+)?)\s*kg\b/i);
+
+  let working = line;
+  if (setsRepsMatch) working = working.replace(setsRepsMatch[0], ' ');
+  if (restMatch) working = working.replace(restMatch[0], ' ');
+  if (weightMatch) working = working.replace(weightMatch[0], ' ');
+
+  const segments = working
+    .split(/\s*[-–:|]\s*/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  return {
+    id: `ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+    name: segments[0] || line,
+    sets: setsRepsMatch ? setsRepsMatch[1] : '3',
+    reps: setsRepsMatch ? setsRepsMatch[2] : '12',
+    weight: weightMatch ? parseFloat(weightMatch[1].replace(',', '.')) : 0,
+    rest: restMatch ? restMatch[1].replace(/\s+/g, '') : '60s',
+    note: segments.slice(1).join(' - ')
+  };
+};
+
 export default function App() {
   const [userReady, setUserReady] = useState(!isFirebaseConfigured);
   const [session, setSession] = useState(() => {
@@ -193,6 +221,13 @@ export default function App() {
   const [newApptForm, setNewApptForm] = useState({ clientId: '', date: getTodayStr(0), time: '10:00', workoutDay: '' });
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(null);
   const [newExForm, setNewExForm] = useState({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '' });
+
+  // Nuovi stati per Incolla Scheda e Aggiungi Giorno
+  const [pasteModalWorkoutId, setPasteModalWorkoutId] = useState(null);
+  const [pastedText, setPastedText] = useState('');
+  const [replaceExistingOnPaste, setReplaceExistingOnPaste] = useState(true);
+  const [showAddDayModal, setShowAddDayModal] = useState(false);
+  const [newDayName, setNewDayName] = useState('');
 
   const showToast = (msg) => {
     setToast(msg);
@@ -295,6 +330,22 @@ export default function App() {
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', updatedClient.id), updatedClient);
     }
+  };
+
+  const handleDeleteClient = async (client) => {
+    if (clients.length <= 1) {
+      showToast('Crea prima almeno un’altra atleta per non svuotare la lista.');
+      return;
+    }
+    if (!window.confirm(`Vuoi eliminare definitivamente ${client.name} e la sua scheda?`)) return;
+    if (!isFirebaseConfigured) {
+      const next = clients.filter((c) => c.id !== client.id);
+      setClients(next);
+      localStorage.setItem('fc_clients', JSON.stringify(next));
+    } else {
+      await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', client.id));
+    }
+    showToast(`${client.name} eliminata.`);
   };
 
   const addAppointment = async (appt) => {
@@ -783,591 +834,46 @@ export default function App() {
     await saveClientData({ ...activeClient, workouts: updatedWorkouts });
   };
 
-  const handleSaveWorkoutSession = async (workout) => {
+  const handleDeleteExercise = async (workoutId, exerciseId) => {
     if (!activeClient) return;
-    const today = getTodayStr(0);
-    for (const ex of workout.exercises) {
-      await logHistoryEntry({
-        clientId: activeClient.id,
-        exerciseName: ex.name,
-        weight: Number(ex.weight),
-        reps: ex.reps,
-        date: today
-      });
-    }
-    showToast(`Carichi salvati nello storico di ${activeClient.name}!`);
-  };
-
-  const handleCreateClient = async (e) => {
-    e.preventDefault();
-    if (!newClientForm.name || !newClientForm.password) return;
-    const id = 'c_' + Date.now();
-    const created = {
-      id,
-      name: newClientForm.name.trim(),
-      password: newClientForm.password.trim(),
-      goal: newClientForm.goal.trim() || 'Tonificazione & Forza',
-      notes: newClientForm.notes.trim(),
-      workouts: [
-        {
-          id: 'w_' + Date.now(),
-          dayName: 'Giorno A — Scheda Base',
-          exercises: [
-            { id: 'e_' + Date.now(), name: 'Squat Bilanciere', sets: '4', reps: '10', weight: 30, rest: '90s', note: '' }
-          ]
-        }
-      ]
-    };
-    if (!isFirebaseConfigured) {
-      const next = [...clients, created];
-      setClients(next);
-      localStorage.setItem('fc_clients', JSON.stringify(next));
-    } else {
-      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', id), created);
-    }
-    setActiveClientId(id);
-    setNewClientForm({ name: '', password: '', goal: '', notes: '' });
-    setShowNewClientModal(false);
-    showToast('Nuova atleta aggiunta!');
-  };
-
-  const handleCreateAppointment = async (e) => {
-    e.preventDefault();
-    const client = clients.find((c) => c.id === newApptForm.clientId) || clients[0];
-    if (!client) return;
-    await addAppointment({
-      clientId: client.id,
-      clientName: client.name,
-      date: newApptForm.date,
-      time: newApptForm.time,
-      status: 'scheduled',
-      workoutDay: newApptForm.workoutDay || client.workouts?.[0]?.dayName || 'Allenamento'
-    });
-    setShowNewApptModal(false);
-    showToast('Appuntamento aggiunto!');
-  };
-
-  const handleAddExercise = async (e) => {
-    e.preventDefault();
-    if (!activeClient || !showAddExerciseModal || !newExForm.name) return;
     const updatedWorkouts = activeClient.workouts.map((w) => {
-      if (w.id !== showAddExerciseModal) return w;
+      if (w.id !== workoutId) return w;
       return {
         ...w,
-        exercises: [
-          ...w.exercises,
-          { id: 'ex_' + Date.now(), ...newExForm, weight: Number(newExForm.weight) }
-        ]
+        exercises: w.exercises.filter((ex) => ex.id !== exerciseId)
       };
     });
     await saveClientData({ ...activeClient, workouts: updatedWorkouts });
-    setNewExForm({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '' });
-    setShowAddExerciseModal(null);
-    showToast('Esercizio aggiunto alla scheda!');
+    showToast('Esercizio rimosso.');
   };
 
-  const copyInvite = (client) => {
-    const appUrl = window.location.origin;
-    const text = `Ciao ${client.name.split(' ')[0]}! Ecco il link per accedere alla tua scheda e prenotare gli allenamenti:
-${appUrl}
-
-Il tuo nome: ${client.name}
-La tua password: ${client.password}`;
-    navigator.clipboard?.writeText(text);
-    setCopiedId(client.id);
-    showToast('Invito WhatsApp copiato!');
-    setTimeout(() => setCopiedId(null), 2500);
+  const handleDeleteWorkoutDay = async (workoutId) => {
+    if (!activeClient) return;
+    if ((activeClient.workouts || []).length <= 1) {
+      showToast('Deve rimanere almeno un giorno di scheda.');
+      return;
+    }
+    const updatedWorkouts = activeClient.workouts.filter((w) => w.id !== workoutId);
+    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
+    showToast('Giorno rimosso.');
   };
 
-  const toggleSlotForDay = (dayIdx, slot) => {
-    const current = coachSettings.availableSlots?.[dayIdx] || [];
-    const nextSlots = current.includes(slot)
-      ? current.filter((s) => s !== slot)
-      : [...current, slot].sort();
-    saveSettings({
-      ...coachSettings,
-      availableSlots: {
-        ...coachSettings.availableSlots,
-        [dayIdx]: nextSlots
-      }
+  const handleAddWorkoutDay = async (e) => {
+    e.preventDefault();
+    if (!activeClient || !newDayName.trim()) return;
+    const nextDay = {
+      id: 'w_' + Date.now(),
+      dayName: newDayName.trim(),
+      exercises: []
+    };
+    await saveClientData({
+      ...activeClient,
+      workouts: [...(activeClient.workouts || []), nextDay]
     });
+    setNewDayName('');
+    setShowAddDayModal(false);
+    showToast('Nuovo giorno aggiunto!');
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 pb-24">
-      {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          {toast}
-        </div>
-      )}
-
-      <header className="bg-slate-950 text-white px-5 pt-6 pb-5 rounded-b-3xl shadow-lg">
-        <div className="max-w-2xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-500 flex items-center justify-center">
-              <Dumbbell className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold leading-tight">Body Room Lab</h1>
-              <p className="text-xs text-slate-400">Console Personal Trainer</p>
-            </div>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="p-2.5 rounded-xl bg-slate-900 text-slate-300 hover:text-white"
-            title="Esci"
-          >
-            <LogOut className="w-5 h-5" />
-          </button>
-        </div>
-      </header>
-
-      <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
-        {coachTab === 'agenda' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
-              <button
-                onClick={() => {
-                  const d = new Date(selectedDate + 'T12:00:00');
-                  d.setDate(d.getDate() - 1);
-                  setSelectedDate(d.toISOString().split('T')[0]);
-                }}
-                className="p-2 rounded-xl hover:bg-slate-100"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <div className="text-center">
-                <p className="text-xs font-semibold text-rose-500 uppercase">{getDayNameIt(selectedDate)}</p>
-                <p className="font-bold text-slate-900">{formatDateIt(selectedDate)}</p>
-              </div>
-              <button
-                onClick={() => {
-                  const d = new Date(selectedDate + 'T12:00:00');
-                  d.setDate(d.getDate() + 1);
-                  setSelectedDate(d.toISOString().split('T')[0]);
-                }}
-                className="p-2 rounded-xl hover:bg-slate-100"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-800 text-sm">
-                Appuntamenti ({dayAppointments.length})
-              </h2>
-              <button
-                onClick={() => {
-                  setNewApptForm({
-                    clientId: clients[0]?.id || '',
-                    date: selectedDate,
-                    time: '10:00',
-                    workoutDay: clients[0]?.workouts?.[0]?.dayName || ''
-                  });
-                  setShowNewApptModal(true);
-                }}
-                className="bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
-              >
-                <Plus className="w-4 h-4" /> Nuovo Appuntamento
-              </button>
-            </div>
-
-            {dayAppointments.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
-                <Clock className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-medium text-slate-600">Nessun appuntamento in questa data</p>
-                <p className="text-xs text-slate-400 mt-1">Le ragazze possono prenotarsi autonomamente negli orari liberi.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {dayAppointments.map((appt) => (
-                  <div
-                    key={appt.id}
-                    className={`bg-white rounded-2xl border p-4 shadow-sm transition ${
-                      appt.status === 'completed'
-                        ? 'border-emerald-200 bg-emerald-50/30'
-                        : appt.status === 'cancelled'
-                        ? 'border-slate-200 opacity-60'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-slate-900 text-white font-bold text-sm px-3 py-2 rounded-xl">
-                          {appt.time}
-                        </div>
-                        <div>
-                          <h3 className="font-bold text-slate-900">{appt.clientName}</h3>
-                          <p className="text-xs text-slate-500">{appt.workoutDay}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => updateAppointmentStatus(appt.id, 'completed')}
-                          className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50"
-                          title="Segna completato"
-                        >
-                          <CheckCircle2 className="w-5 h-5" />
-                        </button>
-                        <button
-                          onClick={() => deleteAppointment(appt.id)}
-                          className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                          title="Elimina"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 pt-3 border-t border-slate-100 flex justify-end">
-                      <button
-                        onClick={() => {
-                          setActiveClientId(appt.clientId);
-                          setCoachTab('clients');
-                        }}
-                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
-                      >
-                        <Dumbbell className="w-3.5 h-3.5" /> Apri Scheda & Aggiorna Carichi →
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {coachTab === 'clients' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {clients.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setActiveClientId(c.id)}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition ${
-                    activeClient?.id === c.id
-                      ? 'bg-slate-900 text-white shadow'
-                      : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {c.name}
-                </button>
-              ))}
-              <button
-                onClick={() => setShowNewClientModal(true)}
-                className="shrink-0 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200 flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" /> Nuova
-              </button>
-            </div>
-
-            {activeClient && (
-              <>
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-bold text-slate-900 text-base">{activeClient.name}</h2>
-                    <p className="text-xs text-slate-500">{activeClient.goal}</p>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Password App: <strong className="text-slate-700">{activeClient.password}</strong>
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => copyInvite(activeClient)}
-                    className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
-                  >
-                    {copiedId === activeClient.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    Copia Invito WhatsApp
-                  </button>
-                </div>
-
-                {(activeClient.workouts || []).map((w) => (
-                  <div key={w.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
-                      <h3 className="font-bold text-sm">{w.dayName}</h3>
-                      <button
-                        onClick={() => setShowAddExerciseModal(w.id)}
-                        className="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" /> Esercizio
-                      </button>
-                    </div>
-
-                    <div className="divide-y divide-slate-100">
-                      {w.exercises.map((ex) => (
-                        <div key={ex.id} className="p-4 space-y-2.5">
-                          <div className="flex items-start justify-between">
-                            <div>
-                              <p className="font-bold text-sm text-slate-900">{ex.name}</p>
-                              <p className="text-xs text-slate-500">
-                                {ex.sets} × {ex.reps} • Rec. {ex.rest}
-                              </p>
-                            </div>
-                            <span className="text-lg font-extrabold text-rose-600">{ex.weight} kg</span>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="text-[11px] text-slate-400">Aggiorna carico:</span>
-                            <div className="flex items-center gap-1.5">
-                              {[-2.5, -1, +1, +2.5].map((delta) => (
-                                <button
-                                  key={delta}
-                                  onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                    delta > 0
-                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 active:bg-emerald-100'
-                                      : 'bg-slate-100 border-slate-200 text-slate-700 active:bg-slate-200'
-                                  }`}
-                                >
-                                  {delta > 0 ? `+${delta}` : delta}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="p-3 bg-slate-50 border-t border-slate-100">
-                      <button
-                        onClick={() => handleSaveWorkoutSession(w)}
-                        className="w-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold py-3 rounded-xl shadow-sm transition"
-                      >
-                        Salva Sessione & Aggiorna Storico Progressi
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
-        )}
-
-        {coachTab === 'settings' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="font-bold text-sm text-slate-900 mb-1">Orari Prenotabili dalle Atlete</h2>
-              <p className="text-xs text-slate-500 mb-4">
-                Tocca gli orari in cui vuoi permettere alle ragazze di prenotarsi dal loro telefono.
-              </p>
-
-              <div className="space-y-4">
-                {[
-                  { idx: 1, label: 'Lunedì' },
-                  { idx: 2, label: 'Martedì' },
-                  { idx: 3, label: 'Mercoledì' },
-                  { idx: 4, label: 'Giovedì' },
-                  { idx: 5, label: 'Venerdì' },
-                  { idx: 6, label: 'Sabato' }
-                ].map((day) => {
-                  const activeSlots = coachSettings.availableSlots?.[day.idx] || [];
-                  return (
-                    <div key={day.idx} className="border-b border-slate-100 pb-3 last:border-0">
-                      <p className="text-xs font-bold text-slate-700 mb-2">{day.label}</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {DEFAULT_SLOTS.map((slot) => {
-                          const enabled = activeSlots.includes(slot);
-                          return (
-                            <button
-                              key={slot}
-                              onClick={() => toggleSlotForDay(day.idx, slot)}
-                              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                                enabled
-                                  ? 'bg-slate-900 text-white'
-                                  : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                              }`}
-                            >
-                              {slot}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="font-bold text-sm text-slate-900 mb-2">Password Area Coach</h2>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={coachSettings.coachPassword}
-                  onChange={(e) => saveSettings({ ...coachSettings, coachPassword: e.target.value })}
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm"
-                />
-                <button
-                  onClick={() => showToast('Password aggiornata!')}
-                  className="bg-slate-900 text-white text-xs font-semibold px-4 rounded-xl"
-                >
-                  Salva
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-
-      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-6 py-2.5 flex justify-around items-center z-40">
-        <button
-          onClick={() => setCoachTab('agenda')}
-          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
-            coachTab === 'agenda' ? 'text-rose-600' : 'text-slate-400'
-          }`}
-        >
-          <CalendarIcon className="w-5 h-5" />
-          Agenda
-        </button>
-        <button
-          onClick={() => setCoachTab('clients')}
-          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
-            coachTab === 'clients' ? 'text-rose-600' : 'text-slate-400'
-          }`}
-        >
-          <Users className="w-5 h-5" />
-          Atlete & Schede
-        </button>
-        <button
-          onClick={() => setCoachTab('settings')}
-          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
-            coachTab === 'settings' ? 'text-rose-600' : 'text-slate-400'
-          }`}
-        >
-          <Settings className="w-5 h-5" />
-          Orari & Setup
-        </button>
-      </nav>
-
-      {showNewClientModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateClient} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
-            <h3 className="font-bold text-lg text-slate-900">Aggiungi Nuova Atleta</h3>
-            <input
-              required
-              placeholder="Nome e Cognome (es. Chiara Verdi)"
-              value={newClientForm.name}
-              onChange={(e) => setNewClientForm({ ...newClientForm, name: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <input
-              required
-              placeholder="Password personale (es. chiara123)"
-              value={newClientForm.password}
-              onChange={(e) => setNewClientForm({ ...newClientForm, password: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <input
-              placeholder="Obiettivo (es. Glutei & Tonificazione)"
-              value={newClientForm.goal}
-              onChange={(e) => setNewClientForm({ ...newClientForm, goal: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewClientModal(false)}
-                className="px-4 py-2 text-sm text-slate-500"
-              >
-                Annulla
-              </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
-                Crea Profilo
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showNewApptModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateAppointment} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
-            <h3 className="font-bold text-lg text-slate-900">Nuovo Appuntamento</h3>
-            <select
-              value={newApptForm.clientId}
-              onChange={(e) => setNewApptForm({ ...newApptForm, clientId: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-            >
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="date"
-                value={newApptForm.date}
-                onChange={(e) => setNewApptForm({ ...newApptForm, date: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
-              />
-              <input
-                type="time"
-                value={newApptForm.time}
-                onChange={(e) => setNewApptForm({ ...newApptForm, time: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewApptModal(false)} className="px-4 py-2 text-sm text-slate-500">
-                Annulla
-              </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
-                Prenota
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showAddExerciseModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleAddExercise} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3">
-            <h3 className="font-bold text-lg text-slate-900">Nuovo Esercizio</h3>
-            <input
-              required
-              placeholder="Nome esercizio (es. Hip Thrust)"
-              value={newExForm.name}
-              onChange={(e) => setNewExForm({ ...newExForm, name: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                placeholder="Serie (4)"
-                value={newExForm.sets}
-                onChange={(e) => setNewExForm({ ...newExForm, sets: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
-              />
-              <input
-                placeholder="Rip (10-12)"
-                value={newExForm.reps}
-                onChange={(e) => setNewExForm({ ...newExForm, reps: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                step="0.5"
-                placeholder="Kg"
-                value={newExForm.weight}
-                onChange={(e) => setNewExForm({ ...newExForm, weight: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
-              />
-            </div>
-            <input
-              placeholder="Note tecniche (opzionale)"
-              value={newExForm.note}
-              onChange={(e) => setNewExForm({ ...newExForm, note: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddExerciseModal(null)} className="px-4 py-2 text-sm text-slate-500">
-                Annulla
-              </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
-                Aggiungi
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
-  );
-}
+  const handlePasteWorkoutSubmit = async (e) => {
+    e.prevent

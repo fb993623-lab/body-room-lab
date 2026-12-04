@@ -33,7 +33,9 @@ import {
   Archive,
   History,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  CreditCard,
+  AlertCircle
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -54,6 +56,12 @@ const getTodayStr = (offsetDays = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
   return d.toISOString().split('T')[0];
+};
+
+const addOneMonthStr = (dateStr) => {
+  const base = dateStr ? new Date(dateStr + 'T12:00:00') : new Date();
+  base.setMonth(base.getMonth() + 1);
+  return base.toISOString().split('T')[0];
 };
 
 const formatDateIt = (dateStr) => {
@@ -111,6 +119,12 @@ const SEED_CLIENTS = [
     password: 'giulia123',
     goal: 'Ipertrofia Glutei & Tonificazione',
     notes: 'Focus su connessione mente-muscolo nello squat',
+    billing: {
+      lessonsCount: 8,
+      amount: 160,
+      dueDate: getTodayStr(15),
+      paid: false
+    },
     archivedWorkouts: [],
     workouts: [
       {
@@ -213,13 +227,20 @@ export default function App() {
   const [showAddDayModal, setShowAddDayModal] = useState(false);
   const [newDayName, setNewDayName] = useState('');
 
-  // Nuovi stati per Archivio Schede e Storico Carichi
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [archiveTitle, setArchiveTitle] = useState('');
   const [expandedArchiveId, setExpandedArchiveId] = useState(null);
   const [showClientArchive, setShowClientArchive] = useState(false);
   const [showCoachHistoryModal, setShowCoachHistoryModal] = useState(false);
   const [selectedExerciseFilter, setSelectedExerciseFilter] = useState('ALL');
+
+  const [showBillingModal, setShowBillingModal] = useState(false);
+  const [billingForm, setBillingForm] = useState({
+    lessonsCount: 8,
+    amount: 160,
+    dueDate: getTodayStr(30),
+    paid: false
+  });
 
   const showToast = (msg) => {
     setToast(msg);
@@ -306,6 +327,63 @@ export default function App() {
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', updatedClient.id), updatedClient);
     }
+  };
+
+  const handleSaveBilling = async (e) => {
+    e.preventDefault();
+    if (!activeClient) return;
+    const nextBilling = {
+      lessonsCount: Number(billingForm.lessonsCount) || 0,
+      amount: Number(billingForm.amount) || 0,
+      dueDate: billingForm.dueDate || getTodayStr(30),
+      paid: Boolean(billingForm.paid)
+    };
+    await saveClientData({ ...activeClient, billing: nextBilling });
+    setShowBillingModal(false);
+    showToast('Piano mensile aggiornato!');
+  };
+
+  const handleToggleBillingPaid = async (clientObj) => {
+    const current = clientObj.billing || {
+      lessonsCount: 8,
+      amount: 160,
+      dueDate: getTodayStr(30),
+      paid: false
+    };
+    const nextPaid = !current.paid;
+    await saveClientData({
+      ...clientObj,
+      billing: { ...current, paid: nextPaid }
+    });
+    showToast(nextPaid ? 'Segnato come SALDATO!' : 'Segnato come DA SALDARE.');
+  };
+
+  const handleRenewNextMonth = async (clientObj) => {
+    const current = clientObj.billing || {
+      lessonsCount: 8,
+      amount: 160,
+      dueDate: getTodayStr(0),
+      paid: true
+    };
+    const nextDue = addOneMonthStr(current.dueDate);
+    await saveClientData({
+      ...clientObj,
+      billing: {
+        ...current,
+        dueDate: nextDue,
+        paid: false
+      }
+    });
+    showToast(`Rinnovato al ${formatDateIt(nextDue)} (Da Saldare)!`);
+  };
+
+  const copyBillingReminder = (clientObj) => {
+    const b = clientObj.billing;
+    if (!b) return;
+    const appUrl = window.location.origin;
+    const text = `Ciao ${clientObj.name.split(' ')[0]}! Ti ricordo il rinnovo del tuo piano mensile Body Room Lab:\n• Pacchetto: ${b.lessonsCount} lezioni\n• Importo: ${b.amount} €\n• Scadenza: ${formatDateIt(b.dueDate)}\n\nPuoi controllare lo stato e prenotare le sedute direttamente dall'app:\n${appUrl}`;
+    navigator.clipboard?.writeText(text);
+    showToast('Promemoria pagamento copiato per WhatsApp!');
   };
 
   const buildArchiveSnapshot = (clientObj, customTitle = '') => {

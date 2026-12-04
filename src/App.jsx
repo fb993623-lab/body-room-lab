@@ -89,14 +89,35 @@ const timeToMinutes = (timeStr) => {
   return h * 60 + m;
 };
 
-const isSlotBlockedByBookings = (slotStr, bookedTimes, lessonDurationMin = 60) => {
+const getSlotAvailability = (slotStr, bookedTimes, maxCapacity = 2, lessonDurationMin = 60) => {
   const candidateStart = timeToMinutes(slotStr);
   const candidateEnd = candidateStart + lessonDurationMin;
-  return bookedTimes.some((bTime) => {
-    const bookedStart = timeToMinutes(bTime);
-    const bookedEnd = bookedStart + lessonDurationMin;
-    return candidateStart < bookedEnd && candidateEnd > bookedStart;
+
+  let sameTimeCount = 0;
+  let hasStaggeredOverlap = false;
+
+  bookedTimes.forEach((bTime) => {
+    if (bTime === slotStr) {
+      sameTimeCount += 1;
+    } else {
+      const bookedStart = timeToMinutes(bTime);
+      const bookedEnd = bookedStart + lessonDurationMin;
+      if (candidateStart < bookedEnd && candidateEnd > bookedStart) {
+        hasStaggeredOverlap = true;
+      }
+    }
   });
+
+  if (hasStaggeredOverlap) {
+    return { blocked: true, remaining: 0, bookedCount: sameTimeCount };
+  }
+
+  const remaining = Math.max(0, maxCapacity - sameTimeCount);
+  return {
+    blocked: remaining <= 0,
+    remaining,
+    bookedCount: sameTimeCount
+  };
 };
 
 const getSetsCount = (setsVal) => {
@@ -186,6 +207,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [coachSettings, setCoachSettings] = useState({
     coachPassword: 'coach123',
+    maxAthletesPerSlot: 2,
     availableSlots: {
       1: ['09:00', '10:00', '11:00', '16:00', '17:00', '18:00', '19:00'],
       2: ['09:00', '10:00', '15:00', '16:00', '17:00', '18:00'],
@@ -266,7 +288,7 @@ export default function App() {
         setAppointments(localAppts || []);
         setHistory(localHist || []);
       }
-      if (localSettings) setCoachSettings(localSettings);
+      if (localSettings) setCoachSettings((prev) => ({ ...prev, ...localSettings }));
       return;
     }
 
@@ -292,7 +314,7 @@ export default function App() {
 
     const unsubSettings = onSnapshot(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), async (snap) => {
       if (snap.exists()) {
-        setCoachSettings(snap.data());
+        setCoachSettings((prev) => ({ ...prev, ...snap.data() }));
       } else {
         await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), coachSettings);
       }
@@ -618,6 +640,8 @@ export default function App() {
       </div>
     );
   }
+ const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
+
   if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
     if (!me) return null;
@@ -653,7 +677,9 @@ export default function App() {
       .map((a) => a.time);
 
     const handleBookSlot = async (time) => {
-      const blocked = isSlotBlockedByBookings(time, bookedOnSelectedDate, 60);
+      const alreadyMine = myAppointments.some((a) => a.date === selectedDate && a.time === time);
+      if (alreadyMine) return;
+      const { blocked } = getSlotAvailability(time, bookedOnSelectedDate, maxPerSlot, 60);
       if (blocked) return;
       await addAppointment({
         clientId: me.id,
@@ -943,7 +969,7 @@ export default function App() {
               <div>
                 <h3 className="text-xs font-bold uppercase text-slate-500 mb-1">2. Scegli l'orario libero</h3>
                 <p className="text-[11px] text-slate-400 mb-2">
-                  Ogni lezione occupa 1 ora: gli orari nei 60 minuti successivi a una prenotazione vengono bloccati in automatico.
+                  Ogni fascia oraria accoglie fino a {maxPerSlot} {maxPerSlot === 1 ? 'atleta' : 'atlete'} contemporaneamente.
                 </p>
                 {availableForDay.length === 0 ? (
                   <div className="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border border-slate-200">
@@ -953,23 +979,35 @@ export default function App() {
                   <div className="grid grid-cols-3 gap-2.5">
                     {availableForDay.map((slot) => {
                       const isMine = myAppointments.some((a) => a.date === selectedDate && a.time === slot);
-                      const isBlocked = isSlotBlockedByBookings(slot, bookedOnSelectedDate, 60);
+                      const { blocked, remaining, bookedCount } = getSlotAvailability(
+                        slot,
+                        bookedOnSelectedDate,
+                        maxPerSlot,
+                        60
+                      );
+                      const disabled = isMine || blocked;
                       return (
                         <button
                           key={slot}
-                          disabled={isBlocked}
+                          disabled={disabled}
                           onClick={() => handleBookSlot(slot)}
                           className={`py-3 rounded-xl text-sm font-bold border transition ${
                             isMine
                               ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                              : isBlocked
+                              : blocked
                               ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed line-through'
                               : 'bg-white border-slate-200 text-slate-900 hover:border-rose-500 hover:text-rose-600 shadow-sm'
                           }`}
                         >
                           {slot}
                           <span className="block text-[10px] font-normal">
-                            {isMine ? 'Tuo' : isBlocked ? 'Non disp.' : 'Libero'}
+                            {isMine
+                              ? 'Tuo'
+                              : blocked
+                              ? 'Completo'
+                              : bookedCount > 0
+                              ? `${remaining} posto lib.`
+                              : `${remaining} posti lib.`}
                           </span>
                         </button>
                       );
@@ -1806,9 +1844,34 @@ export default function App() {
         {coachTab === 'settings' && (
           <div className="space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <h2 className="font-bold text-sm text-slate-900 mb-1">Capienza per Fascia Oraria</h2>
+              <p className="text-xs text-slate-500 mb-3">
+                Scegli quante ragazze possono prenotare contemporaneamente la stessa ora (es. 2 per allenamenti in coppia).
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {[1, 2, 3].map((cap) => (
+                  <button
+                    key={cap}
+                    onClick={() => {
+                      saveSettings({ ...coachSettings, maxAthletesPerSlot: cap });
+                      showToast(`Capienza impostata a ${cap} ${cap === 1 ? 'atleta' : 'atlete'} per ora!`);
+                    }}
+                    className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                      maxPerSlot === cap
+                        ? 'bg-rose-500 border-rose-500 text-white shadow-sm'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cap === 1 ? '1 Atleta (Singola)' : `${cap} Atlete / ora`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
               <h2 className="font-bold text-sm text-slate-900 mb-1">Orari Prenotabili dalle Atlete (ogni 15 min)</h2>
               <p className="text-xs text-slate-500 mb-4">
-                Attiva gli orari di inizio lezione (es. 09:00, 09:15, 09:30...). Quando un'atleta prenota, i 60 minuti successivi si bloccano automaticamente.
+                Attiva gli orari di inizio lezione (es. 09:00, 09:15, 09:30...). Ogni fascia resta prenotabile fino a {maxPerSlot} {maxPerSlot === 1 ? 'atleta' : 'atlete'}.
               </p>
 
               <div className="space-y-5">
@@ -2262,4 +2325,4 @@ export default function App() {
       )}
     </div>
   );
-}
+} 

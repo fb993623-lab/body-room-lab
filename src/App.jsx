@@ -142,8 +142,483 @@ const parseExerciseLine = (rawLine, idx) => {
   let line = rawLine.replace(/^[-•*▪◦\d.)]+\s*/, '').trim();
 
   const setsRepsMatch = line.match(/(\d+)\s*[xX×]\s*([\d\-–\/a-zA-Z"]+)/);
-  const restMatch =
-    if (session.role === 'client') {
+  const restMatch = line.match(/(?:rec\.?|recupero|pausa)?\s*(\d+\s*(?:''|"|'|sec|s|min|m))\b/i);
+  const weightMatch = line.match(/(\d+(?:[.,]\d+)?)\s*kg\b/i);
+
+  let working = line;
+  if (setsRepsMatch) working = working.replace(setsRepsMatch[0], ' ');
+  if (restMatch) working = working.replace(restMatch[0], ' ');
+  if (weightMatch) working = working.replace(weightMatch[0], ' ');
+
+  const segments = working
+    .split(/\s*[-–:|]\s*/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const setsStr = setsRepsMatch ? setsRepsMatch[1] : '3';
+  const count = getSetsCount(setsStr);
+
+  return {
+    id: `ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+    name: segments[0] || line,
+    sets: setsStr,
+    reps: setsRepsMatch ? setsRepsMatch[2] : '12',
+    weight: weightMatch ? parseFloat(weightMatch[1].replace(',', '.')) : 0,
+    rest: restMatch ? restMatch[1].replace(/\s+/g, '') : '60s',
+    note: segments.slice(1).join(' - '),
+    setReps: Array(count).fill('')
+  };
+};
+
+export default function App() {
+  const [userReady, setUserReady] = useState(!isFirebaseConfigured);
+  const [session, setSession] = useState(() => {
+    try {
+      const saved = localStorage.getItem('fitcoach_session');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [clients, setClients] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [coachSettings, setCoachSettings] = useState({
+    coachPassword: 'coach123',
+    availableSlots: {
+      1: ['09:00', '10:00', '11:00', '16:00', '17:00', '18:00', '19:00'],
+      2: ['09:00', '10:00', '15:00', '16:00', '17:00', '18:00'],
+      3: ['09:00', '10:00', '11:00', '16:00', '17:00', '18:00', '19:00'],
+      4: ['09:00', '10:00', '15:00', '16:00', '17:00', '18:00'],
+      5: ['09:00', '10:00', '11:00', '15:00', '16:00', '17:00'],
+      6: ['09:00', '10:00', '11:00'],
+      0: []
+    }
+  });
+
+  const [loginRole, setLoginRole] = useState('client');
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  const [coachTab, setCoachTab] = useState('agenda');
+  const [clientTab, setClientTab] = useState('workout');
+  const [selectedDate, setSelectedDate] = useState(getTodayStr(0));
+  const [activeClientId, setActiveClientId] = useState('c1');
+  const [copiedId, setCopiedId] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const [showNewClientModal, setShowNewClientModal] = useState(false);
+  const [newClientForm, setNewClientForm] = useState({ name: '', password: '', goal: '', notes: '' });
+  const [showNewApptModal, setShowNewApptModal] = useState(false);
+  const [newApptForm, setNewApptForm] = useState({ clientId: '', date: getTodayStr(0), time: '10:00', workoutDay: '' });
+  const [showAddExerciseModal, setShowAddExerciseModal] = useState(null);
+  const [newExForm, setNewExForm] = useState({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '' });
+
+  const [pasteModalWorkoutId, setPasteModalWorkoutId] = useState(null);
+  const [pastedText, setPastedText] = useState('');
+  const [replaceExistingOnPaste, setReplaceExistingOnPaste] = useState(true);
+  const [archiveBeforePaste, setArchiveBeforePaste] = useState(true);
+  const [showAddDayModal, setShowAddDayModal] = useState(false);
+  const [newDayName, setNewDayName] = useState('');
+
+  const [showArchiveModal, setShowArchiveModal] = useState(false);
+  const [archiveTitle, setArchiveTitle] = useState('');
+  const [expandedArchiveId, setExpandedArchiveId] = useState(null);
+  const [showClientArchive, setShowClientArchive] = useState(false);
+  const [showCoachHistoryModal, setShowCoachHistoryModal] = useState(false);
+  const [selectedExerciseFilter, setSelectedExerciseFilter] = useState('ALL');
+
+  const [showBillingModal, setShowBillingModal] = useState(false);
+  const [billingForm, setBillingForm] = useState({
+    lessonsCount: 8,
+    amount: 160,
+    dueDate: getTodayStr(30),
+    paid: false
+  });
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) return;
+    signInAnonymously(auth).catch(console.error);
+    return onAuthStateChanged(auth, (u) => {
+      if (u) setUserReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      const localClients = JSON.parse(localStorage.getItem('fc_clients') || 'null');
+      const localAppts = JSON.parse(localStorage.getItem('fc_appts') || 'null');
+      const localHist = JSON.parse(localStorage.getItem('fc_hist') || 'null');
+      const localSettings = JSON.parse(localStorage.getItem('fc_settings') || 'null');
+
+      if (!localClients) {
+        localStorage.setItem('fc_clients', JSON.stringify(SEED_CLIENTS));
+        setClients(SEED_CLIENTS);
+      } else {
+        setClients(localClients);
+        setAppointments(localAppts || []);
+        setHistory(localHist || []);
+      }
+      if (localSettings) setCoachSettings(localSettings);
+      return;
+    }
+
+    if (!userReady || !db) return;
+
+    const unsubClients = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'clients'), async (snap) => {
+      if (snap.empty) {
+        for (const c of SEED_CLIENTS) {
+          await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', c.id), c);
+        }
+      } else {
+        setClients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }
+    });
+
+    const unsubAppts = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'appointments'), (snap) => {
+      setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubHist = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'history'), (snap) => {
+      setHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubSettings = onSnapshot(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), async (snap) => {
+      if (snap.exists()) {
+        setCoachSettings(snap.data());
+      } else {
+        await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), coachSettings);
+      }
+    });
+
+    return () => {
+      unsubClients();
+      unsubAppts();
+      unsubHist();
+      unsubSettings();
+    };
+  }, [userReady]);
+
+  useEffect(() => {
+    if (clients.length > 0 && !selectedClientId) {
+      setSelectedClientId(clients[0].id);
+    }
+    if (clients.length > 0 && !clients.find((c) => c.id === activeClientId)) {
+      setActiveClientId(clients[0].id);
+    }
+  }, [clients]);
+
+  const saveClientData = async (updatedClient) => {
+    if (!isFirebaseConfigured) {
+      const next = clients.map((c) => (c.id === updatedClient.id ? updatedClient : c));
+      setClients(next);
+      localStorage.setItem('fc_clients', JSON.stringify(next));
+    } else {
+      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', updatedClient.id), updatedClient);
+    }
+  };
+
+  const handleSaveBilling = async (e) => {
+    e.preventDefault();
+    if (!activeClient) return;
+    const nextBilling = {
+      lessonsCount: Number(billingForm.lessonsCount) || 0,
+      amount: Number(billingForm.amount) || 0,
+      dueDate: billingForm.dueDate || getTodayStr(30),
+      paid: Boolean(billingForm.paid)
+    };
+    await saveClientData({ ...activeClient, billing: nextBilling });
+    setShowBillingModal(false);
+    showToast('Piano mensile aggiornato!');
+  };
+
+  const handleToggleBillingPaid = async (clientObj) => {
+    const current = clientObj.billing || {
+      lessonsCount: 8,
+      amount: 160,
+      dueDate: getTodayStr(30),
+      paid: false
+    };
+    const nextPaid = !current.paid;
+    await saveClientData({
+      ...clientObj,
+      billing: { ...current, paid: nextPaid }
+    });
+    showToast(nextPaid ? 'Segnato come SALDATO!' : 'Segnato come DA SALDARE.');
+  };
+
+  const handleRenewNextMonth = async (clientObj) => {
+    const current = clientObj.billing || {
+      lessonsCount: 8,
+      amount: 160,
+      dueDate: getTodayStr(0),
+      paid: true
+    };
+    const nextDue = addOneMonthStr(current.dueDate);
+    await saveClientData({
+      ...clientObj,
+      billing: {
+        ...current,
+        dueDate: nextDue,
+        paid: false
+      }
+    });
+    showToast(`Rinnovato al ${formatDateIt(nextDue)} (Da Saldare)!`);
+  };
+
+  const copyBillingReminder = (clientObj) => {
+    const b = clientObj.billing;
+    if (!b) return;
+    const appUrl = window.location.origin;
+    const text = `Ciao ${clientObj.name.split(' ')[0]}! Ti ricordo il rinnovo del tuo piano mensile Body Room Lab:\n• Pacchetto: ${b.lessonsCount} lezioni\n• Importo: ${b.amount} €\n• Scadenza: ${formatDateIt(b.dueDate)}\n\nPuoi controllare lo stato e prenotare le sedute direttamente dall'app:\n${appUrl}`;
+    navigator.clipboard?.writeText(text);
+    showToast('Promemoria pagamento copiato per WhatsApp!');
+  };
+
+  const buildArchiveSnapshot = (clientObj, customTitle = '') => {
+    const today = getTodayStr(0);
+    return {
+      id: 'arch_' + Date.now(),
+      title: customTitle.trim() || `Scheda del ${formatDateIt(today)}`,
+      archivedDate: today,
+      goal: clientObj.goal || '',
+      workouts: JSON.parse(JSON.stringify(clientObj.workouts || []))
+    };
+  };
+
+  const handleArchiveCurrentPlan = async (e) => {
+    e.preventDefault();
+    if (!activeClient) return;
+    const snap = buildArchiveSnapshot(activeClient, archiveTitle);
+    const nextArchives = [snap, ...(activeClient.archivedWorkouts || [])];
+    await saveClientData({ ...activeClient, archivedWorkouts: nextArchives });
+    setArchiveTitle('');
+    setShowArchiveModal(false);
+    showToast('Scheda salvata in archivio!');
+  };
+
+  const handleDeleteArchive = async (clientObj, archiveId) => {
+    if (!window.confirm('Eliminare questa scheda dall’archivio storico?')) return;
+    const nextArchives = (clientObj.archivedWorkouts || []).filter((a) => a.id !== archiveId);
+    await saveClientData({ ...clientObj, archivedWorkouts: nextArchives });
+    showToast('Scheda rimossa dall’archivio.');
+  };
+
+  const handleUpdateSetRep = async (clientObj, workoutId, exerciseId, setIndex, value) => {
+    const updatedWorkouts = (clientObj.workouts || []).map((w) => {
+      if (w.id !== workoutId) return w;
+      return {
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exerciseId) return ex;
+          const nextReps = normalizeSetReps(ex);
+          nextReps[setIndex] = value;
+          return { ...ex, setReps: nextReps };
+        })
+      };
+    });
+    await saveClientData({ ...clientObj, workouts: updatedWorkouts });
+  };
+
+  const handleDeleteClient = async (client) => {
+    if (clients.length <= 1) {
+      showToast('Crea prima almeno un’altra atleta per non svuotare la lista.');
+      return;
+    }
+    if (!window.confirm(`Vuoi eliminare definitivamente ${client.name} e la sua scheda?`)) return;
+    if (!isFirebaseConfigured) {
+      const next = clients.filter((c) => c.id !== client.id);
+      setClients(next);
+      localStorage.setItem('fc_clients', JSON.stringify(next));
+    } else {
+      await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', client.id));
+    }
+    showToast(`${client.name} eliminata.`);
+  };
+
+  const addAppointment = async (appt) => {
+    const id = 'a_' + Date.now();
+    const newObj = { id, ...appt };
+    if (!isFirebaseConfigured) {
+      const next = [...appointments, newObj];
+      setAppointments(next);
+      localStorage.setItem('fc_appts', JSON.stringify(next));
+    } else {
+      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', id), newObj);
+    }
+  };
+
+  const updateAppointmentStatus = async (id, status) => {
+    if (!isFirebaseConfigured) {
+      const next = appointments.map((a) => (a.id === id ? { ...a, status } : a));
+      setAppointments(next);
+      localStorage.setItem('fc_appts', JSON.stringify(next));
+    } else {
+      await updateDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', id), { status });
+    }
+  };
+
+  const deleteAppointment = async (id) => {
+    if (!isFirebaseConfigured) {
+      const next = appointments.filter((a) => a.id !== id);
+      setAppointments(next);
+      localStorage.setItem('fc_appts', JSON.stringify(next));
+    } else {
+      await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', id));
+    }
+  };
+
+  const logHistoryEntry = async (entry) => {
+    const id = 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const newObj = { id, ...entry };
+    if (!isFirebaseConfigured) {
+      const next = [...history, newObj];
+      setHistory(next);
+      localStorage.setItem('fc_hist', JSON.stringify(next));
+    } else {
+      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'history', id), newObj);
+    }
+  };
+
+  const saveSettings = async (nextSettings) => {
+    setCoachSettings(nextSettings);
+    if (!isFirebaseConfigured) {
+      localStorage.setItem('fc_settings', JSON.stringify(nextSettings));
+    } else {
+      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), nextSettings);
+    }
+  };
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    setLoginError('');
+    if (loginRole === 'coach') {
+      if (passwordInput === coachSettings.coachPassword) {
+        const s = { role: 'coach' };
+        setSession(s);
+        localStorage.setItem('fitcoach_session', JSON.stringify(s));
+        setPasswordInput('');
+      } else {
+        setLoginError('Password Coach non corretta.');
+      }
+    } else {
+      const client = clients.find((c) => c.id === selectedClientId);
+      if (!client) {
+        setLoginError('Seleziona il tuo profilo.');
+        return;
+      }
+      if (passwordInput.trim().toLowerCase() === client.password.trim().toLowerCase()) {
+        const s = { role: 'client', clientId: client.id };
+        setSession(s);
+        localStorage.setItem('fitcoach_session', JSON.stringify(s));
+        setPasswordInput('');
+      } else {
+        setLoginError('Password errata. Chiedi al tuo Coach se l’hai dimenticata.');
+      }
+    }
+  };
+
+  const handleLogout = () => {
+    setSession(null);
+    localStorage.removeItem('fitcoach_session');
+  };
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-5">
+        <div className="max-w-md w-full mx-auto pt-6">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500 flex items-center justify-center shadow-lg shadow-rose-500/30">
+              <Dumbbell className="w-7 h-7 text-white" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">Body Room Lab</h1>
+              <p className="text-xs text-slate-400">Personal Training & Booking App</p>
+            </div>
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl">
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-2xl mb-6">
+              <button
+                type="button"
+                onClick={() => { setLoginRole('client'); setLoginError(''); }}
+                className={`py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 ${
+                  loginRole === 'client' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <UserCheck className="w-4 h-4" /> Sono un'Atleta
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginRole('coach'); setLoginError(''); }}
+                className={`py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 ${
+                  loginRole === 'coach' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" /> Area Coach
+              </button>
+            </div>
+
+            <form onSubmit={handleLogin} className="space-y-4">
+              {loginRole === 'client' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Seleziona il tuo nome</label>
+                  <select
+                    value={selectedClientId}
+                    onChange={(e) => setSelectedClientId(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-rose-500"
+                  >
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  {loginRole === 'coach' ? 'Password Amministratore' : 'La tua Password Personale'}
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                  <input
+                    type="password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder={loginRole === 'coach' ? 'Es. coach123' : 'Es. giulia123'}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+              </div>
+
+              {loginError && <p className="text-rose-400 text-xs font-medium">{loginError}</p>}
+
+              <button
+                type="submit"
+                className="w-full bg-rose-500 hover:bg-rose-600 active:scale-[0.99] text-white font-semibold py-3.5 rounded-xl shadow-lg shadow-rose-500/25 transition"
+              >
+                Entra nell'App
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <p className="text-center text-[11px] text-slate-500 py-4">
+          Aggiungi questa pagina alla schermata Home per usarla come App
+        </p>
+      </div>
+    );
+  }
+  if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
     if (!me) return null;
 

@@ -1,4 +1,4 @@
- import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
@@ -64,7 +64,45 @@ const getDayNameIt = (dateStr) => {
   return days[d.getDay()];
 };
 
-const DEFAULT_SLOTS = ['09:00', '10:00', '11:00', '15:00', '16:00', '17:00', '18:00', '19:00'];
+// Genera tutti gli orari ogni 15 minuti dalle 08:00 alle 21:00
+const DEFAULT_SLOTS = [];
+for (let h = 8; h <= 20; h++) {
+  for (let m = 0; m < 60; m += 15) {
+    DEFAULT_SLOTS.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  }
+}
+DEFAULT_SLOTS.push('21:00');
+
+const timeToMinutes = (timeStr) => {
+  if (!timeStr || !timeStr.includes(':')) return 0;
+  const [h, m] = timeStr.split(':').map(Number);
+  return h * 60 + m;
+};
+
+// Verifica se uno slot da 60 minuti si sovrappone a una prenotazione esistente (es. 09:15 blocca fino alle 10:14, libero dalle 10:15)
+const isSlotBlockedByBookings = (slotStr, bookedTimes, lessonDurationMin = 60) => {
+  const candidateStart = timeToMinutes(slotStr);
+  const candidateEnd = candidateStart + lessonDurationMin;
+  return bookedTimes.some((bTime) => {
+    const bookedStart = timeToMinutes(bTime);
+    const bookedEnd = bookedStart + lessonDurationMin;
+    return candidateStart < bookedEnd && candidateEnd > bookedStart;
+  });
+};
+
+// Restituisce il numero di serie numerico (es. "4" -> 4)
+const getSetsCount = (setsVal) => {
+  const n = parseInt(String(setsVal || '').replace(/\D/g, ''), 10);
+  if (isNaN(n) || n < 1) return 3;
+  return Math.min(n, 10);
+};
+
+// Normalizza l'array dei colpi effettuati per singola serie
+const normalizeSetReps = (ex) => {
+  const count = getSetsCount(ex.sets);
+  const existing = Array.isArray(ex.setReps) ? ex.setReps : [];
+  return Array.from({ length: count }, (_, i) => (existing[i] !== undefined ? existing[i] : ''));
+};
 
 const SEED_CLIENTS = [
   {
@@ -78,75 +116,16 @@ const SEED_CLIENTS = [
         id: 'w1',
         dayName: 'Giorno A — Glutei & Femorali',
         exercises: [
-          { id: 'e1', name: 'Hip Thrust Bilanciere', sets: '4', reps: '10-12', weight: 75, rest: '90s', note: 'Pausa 2s in alto' },
-          { id: 'e2', name: 'Romanian Deadlift (RDL)', sets: '4', reps: '10', weight: 52.5, rest: '90s', note: 'Schiena neutra' },
-          { id: 'e3', name: 'Bulgarian Split Squat', sets: '3', reps: '10/lato', weight: 14, rest: '60s', note: 'Manubri' },
-          { id: 'e4', name: 'Abductor Machine', sets: '3', reps: '15', weight: 45, rest: '45s', note: 'Busto leggermente avanti' }
-        ]
-      },
-      {
-        id: 'w2',
-        dayName: 'Giorno B — Upper & Core',
-        exercises: [
-          { id: 'e5', name: 'Lat Machine Avanti', sets: '4', reps: '12', weight: 40, rest: '60s', note: '' },
-          { id: 'e6', name: 'Spinte Manubri Panca 30°', sets: '3', reps: '10', weight: 10, rest: '60s', note: '' },
-          { id: 'e7', name: 'Plank Sovraccarico', sets: '3', reps: '45s', weight: 10, rest: '45s', note: '' }
-        ]
-      }
-    ]
-  },
-  {
-    id: 'c2',
-    name: 'Martina Rossi',
-    password: 'martina123',
-    goal: 'Ricomposizione Corporea',
-    notes: 'Preferisce allenamenti ad alta densità',
-    workouts: [
-      {
-        id: 'w3',
-        dayName: 'Giorno A — Full Body Lower Focus',
-        exercises: [
-          { id: 'e8', name: 'Goblet Squat', sets: '4', reps: '12', weight: 20, rest: '60s', note: 'Discesa controllata' },
-          { id: 'e9', name: 'Leg Press 45°', sets: '3', reps: '12', weight: 90, rest: '75s', note: 'Piedi alti' },
-          { id: 'e10', name: 'Pulley Basso', sets: '3', reps: '12', weight: 35, rest: '60s', note: '' }
-        ]
-      }
-    ]
-  },
-  {
-    id: 'c3',
-    name: 'Elena Conti',
-    password: 'elena123',
-    goal: 'Forza & Postura',
-    notes: 'Lavora molte ore al PC, rinforzo dorso',
-    workouts: [
-      {
-        id: 'w4',
-        dayName: 'Giorno A — Catena Posteriore',
-        exercises: [
-          { id: 'e11', name: 'Stacco da Terra', sets: '4', reps: '6', weight: 65, rest: '120s', note: '' },
-          { id: 'e12', name: 'Rematore Manubrio', sets: '3', reps: '10', weight: 16, rest: '60s', note: '' }
+          { id: 'e1', name: 'Hip Thrust Bilanciere', sets: '4', reps: '10-12', weight: 75, rest: '90s', note: 'Pausa 2s in alto', setReps: ['', '', '', ''] },
+          { id: 'e2', name: 'Romanian Deadlift (RDL)', sets: '4', reps: '10', weight: 52.5, rest: '90s', note: 'Schiena neutra', setReps: ['', '', '', ''] }
         ]
       }
     ]
   }
 ];
 
-const SEED_APPOINTMENTS = [
-  { id: 'a1', clientId: 'c1', clientName: 'Giulia Bianchi', date: getTodayStr(0), time: '10:00', status: 'scheduled', workoutDay: 'Giorno A — Glutei & Femorali' },
-  { id: 'a2', clientId: 'c2', clientName: 'Martina Rossi', date: getTodayStr(0), time: '17:00', status: 'scheduled', workoutDay: 'Giorno A — Full Body Lower Focus' },
-  { id: 'a3', clientId: 'c3', clientName: 'Elena Conti', date: getTodayStr(1), time: '18:00', status: 'scheduled', workoutDay: 'Giorno A — Catena Posteriore' }
-];
-
-const SEED_HISTORY = [
-  { id: 'h1', clientId: 'c1', exerciseName: 'Hip Thrust Bilanciere', weight: 60, reps: '12', date: getTodayStr(-28) },
-  { id: 'h2', clientId: 'c1', exerciseName: 'Hip Thrust Bilanciere', weight: 67.5, reps: '12', date: getTodayStr(-14) },
-  { id: 'h3', clientId: 'c1', exerciseName: 'Hip Thrust Bilanciere', weight: 75, reps: '10', date: getTodayStr(-3) },
-  { id: 'h4', clientId: 'c1', exerciseName: 'Romanian Deadlift (RDL)', weight: 45, reps: '10', date: getTodayStr(-21) },
-  { id: 'h5', clientId: 'c1', exerciseName: 'Romanian Deadlift (RDL)', weight: 52.5, reps: '10', date: getTodayStr(-3) },
-  { id: 'h6', clientId: 'c2', exerciseName: 'Goblet Squat', weight: 16, reps: '12', date: getTodayStr(-15) },
-  { id: 'h7', clientId: 'c2', exerciseName: 'Goblet Squat', weight: 20, reps: '12', date: getTodayStr(-2) }
-];
+const SEED_APPOINTMENTS = [];
+const SEED_HISTORY = [];
 
 const parseExerciseLine = (rawLine, idx) => {
   let line = rawLine.replace(/^[-•*▪◦\d.)]+\s*/, '').trim();
@@ -165,14 +144,18 @@ const parseExerciseLine = (rawLine, idx) => {
     .map((s) => s.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
+  const setsStr = setsRepsMatch ? setsRepsMatch[1] : '3';
+  const count = getSetsCount(setsStr);
+
   return {
     id: `ex_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
     name: segments[0] || line,
-    sets: setsRepsMatch ? setsRepsMatch[1] : '3',
+    sets: setsStr,
     reps: setsRepsMatch ? setsRepsMatch[2] : '12',
     weight: weightMatch ? parseFloat(weightMatch[1].replace(',', '.')) : 0,
     rest: restMatch ? restMatch[1].replace(/\s+/g, '') : '60s',
-    note: segments.slice(1).join(' - ')
+    note: segments.slice(1).join(' - '),
+    setReps: Array(count).fill('')
   };
 };
 
@@ -222,7 +205,6 @@ export default function App() {
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(null);
   const [newExForm, setNewExForm] = useState({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '' });
 
-  // Nuovi stati per Incolla Scheda e Aggiungi Giorno
   const [pasteModalWorkoutId, setPasteModalWorkoutId] = useState(null);
   const [pastedText, setPastedText] = useState('');
   const [replaceExistingOnPaste, setReplaceExistingOnPaste] = useState(true);
@@ -251,11 +233,7 @@ export default function App() {
 
       if (!localClients) {
         localStorage.setItem('fc_clients', JSON.stringify(SEED_CLIENTS));
-        localStorage.setItem('fc_appts', JSON.stringify(SEED_APPOINTMENTS));
-        localStorage.setItem('fc_hist', JSON.stringify(SEED_HISTORY));
         setClients(SEED_CLIENTS);
-        setAppointments(SEED_APPOINTMENTS);
-        setHistory(SEED_HISTORY);
       } else {
         setClients(localClients);
         setAppointments(localAppts || []);
@@ -277,24 +255,12 @@ export default function App() {
       }
     });
 
-    const unsubAppts = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'appointments'), async (snap) => {
-      if (snap.empty) {
-        for (const a of SEED_APPOINTMENTS) {
-          await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', a.id), a);
-        }
-      } else {
-        setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }
+    const unsubAppts = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'appointments'), (snap) => {
+      setAppointments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubHist = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'history'), async (snap) => {
-      if (snap.empty) {
-        for (const h of SEED_HISTORY) {
-          await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'history', h.id), h);
-        }
-      } else {
-        setHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }
+    const unsubHist = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'history'), (snap) => {
+      setHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
     const unsubSettings = onSnapshot(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), async (snap) => {
@@ -330,6 +296,22 @@ export default function App() {
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', updatedClient.id), updatedClient);
     }
+  };
+
+  const handleUpdateSetRep = async (clientObj, workoutId, exerciseId, setIndex, value) => {
+    const updatedWorkouts = (clientObj.workouts || []).map((w) => {
+      if (w.id !== workoutId) return w;
+      return {
+        ...w,
+        exercises: w.exercises.map((ex) => {
+          if (ex.id !== exerciseId) return ex;
+          const nextReps = normalizeSetReps(ex);
+          nextReps[setIndex] = value;
+          return { ...ex, setReps: nextReps };
+        })
+      };
+    });
+    await saveClientData({ ...clientObj, workouts: updatedWorkouts });
   };
 
   const handleDeleteClient = async (client) => {
@@ -523,8 +505,7 @@ export default function App() {
       </div>
     );
   }
-
-  if (session.role === 'client') {
+ if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
     if (!me) return null;
 
@@ -549,8 +530,8 @@ export default function App() {
       .map((a) => a.time);
 
     const handleBookSlot = async (time) => {
-      const alreadyBookedByMe = myAppointments.find((a) => a.date === selectedDate && a.time === time);
-      if (alreadyBookedByMe) return;
+      const blocked = isSlotBlockedByBookings(time, bookedOnSelectedDate, 60);
+      if (blocked) return;
       await addAppointment({
         clientId: me.id,
         clientName: me.name,
@@ -565,15 +546,17 @@ export default function App() {
     const handleCompleteSelfWorkout = async (workout) => {
       const today = getTodayStr(0);
       for (const ex of workout.exercises) {
+        const recorded = normalizeSetReps(ex).filter((r) => String(r).trim() !== '');
+        const repsSummary = recorded.length > 0 ? recorded.join('-') : ex.reps;
         await logHistoryEntry({
           clientId: me.id,
           exerciseName: ex.name,
           weight: Number(ex.weight),
-          reps: ex.reps,
+          reps: repsSummary,
           date: today
         });
       }
-      showToast('Allenamento registrato nei tuoi progressi!');
+      showToast('Allenamento e colpi registrati nei tuoi progressi!');
     };
 
     return (
@@ -623,21 +606,51 @@ export default function App() {
                     </button>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {w.exercises.map((ex) => (
-                      <div key={ex.id} className="p-4 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-semibold text-slate-900 text-sm">{ex.name}</p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {ex.sets} serie × {ex.reps} rip • Rec. {ex.rest}
-                          </p>
-                          {ex.note && <p className="text-[11px] text-rose-600 mt-1">{ex.note}</p>}
+                    {w.exercises.map((ex) => {
+                      const seriesArr = normalizeSetReps(ex);
+                      return (
+                        <div key={ex.id} className="p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <p className="font-semibold text-slate-900 text-sm">{ex.name}</p>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Target: {ex.sets} serie × {ex.reps} rip • Rec. {ex.rest}
+                              </p>
+                              {ex.note && <p className="text-[11px] text-rose-600 mt-1">{ex.note}</p>}
+                            </div>
+                            <div className="text-right shrink-0 bg-slate-100 px-3 py-2 rounded-xl">
+                              <span className="text-base font-extrabold text-slate-900">{ex.weight}</span>
+                              <span className="text-xs text-slate-500 ml-0.5">kg</span>
+                            </div>
+                          </div>
+
+                          <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                            <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                              Segna i colpi eseguiti per serie:
+                            </p>
+                            <div className="grid grid-cols-4 gap-2">
+                              {seriesArr.map((val, sIdx) => (
+                                <div key={sIdx} className="flex flex-col items-center">
+                                  <span className="text-[10px] font-bold text-slate-400 mb-0.5">
+                                    Serie {sIdx + 1}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    placeholder={String(ex.reps).split('-')[0]}
+                                    value={val}
+                                    onChange={(e) =>
+                                      handleUpdateSetRep(me, w.id, ex.id, sIdx, e.target.value)
+                                    }
+                                    className="w-full text-center bg-white border border-slate-200 rounded-lg py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-right shrink-0 bg-slate-100 px-3 py-2 rounded-xl">
-                          <span className="text-base font-extrabold text-slate-900">{ex.weight}</span>
-                          <span className="text-xs text-slate-500 ml-0.5">kg</span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               ))}
@@ -701,7 +714,10 @@ export default function App() {
               </div>
 
               <div>
-                <h3 className="text-xs font-bold uppercase text-slate-500 mb-2">2. Scegli l'orario libero</h3>
+                <h3 className="text-xs font-bold uppercase text-slate-500 mb-1">2. Scegli l'orario libero</h3>
+                <p className="text-[11px] text-slate-400 mb-2">
+                  Ogni lezione occupa 1 ora: gli orari nei 60 minuti successivi a una prenotazione vengono bloccati in automatico.
+                </p>
                 {availableForDay.length === 0 ? (
                   <div className="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border border-slate-200">
                     Nessun orario disponibile in questa giornata.
@@ -710,23 +726,23 @@ export default function App() {
                   <div className="grid grid-cols-3 gap-2.5">
                     {availableForDay.map((slot) => {
                       const isMine = myAppointments.some((a) => a.date === selectedDate && a.time === slot);
-                      const isOccupied = bookedOnSelectedDate.includes(slot);
+                      const isBlocked = isSlotBlockedByBookings(slot, bookedOnSelectedDate, 60);
                       return (
                         <button
                           key={slot}
-                          disabled={isOccupied}
+                          disabled={isBlocked}
                           onClick={() => handleBookSlot(slot)}
                           className={`py-3 rounded-xl text-sm font-bold border transition ${
                             isMine
                               ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                              : isOccupied
+                              : isBlocked
                               ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed line-through'
                               : 'bg-white border-slate-200 text-slate-900 hover:border-rose-500 hover:text-rose-600 shadow-sm'
                           }`}
                         >
                           {slot}
                           <span className="block text-[10px] font-normal">
-                            {isMine ? 'Tuo' : isOccupied ? 'Occupato' : 'Libero'}
+                            {isMine ? 'Tuo' : isBlocked ? 'Non disp.' : 'Libero'}
                           </span>
                         </button>
                       );
@@ -767,7 +783,7 @@ export default function App() {
                       <div key={h.id} className="flex items-center justify-between text-xs py-2 border-b border-slate-100 last:border-0">
                         <div>
                           <p className="font-semibold text-slate-800">{h.exerciseName}</p>
-                          <p className="text-slate-400">{formatDateIt(h.date)} • {h.reps} rip</p>
+                          <p className="text-slate-400">{formatDateIt(h.date)} • Colpi: {h.reps}</p>
                         </div>
                         <span className="font-bold bg-rose-50 text-rose-600 px-2.5 py-1 rounded-lg">
                           {h.weight} kg
@@ -884,7 +900,6 @@ export default function App() {
       .map((l) => l.trim())
       .filter((l) => l.length > 0);
 
-    // Rileva se nel testo ci sono più giorni (es. "Giorno A...", "Allenamento B...", "Day 1...")
     const dayHeaderRegex = /^(?:giorno|allenamento|seduta|scheda|day)\s+[a-z0-9]+/i;
     const hasMultipleDays = lines.filter((l) => dayHeaderRegex.test(l)).length >= 2;
 
@@ -912,7 +927,6 @@ export default function App() {
       await saveClientData({ ...activeClient, workouts: finalWorkouts });
       showToast(`Importati ${parsedDays.length} giorni di scheda!`);
     } else {
-      // Importa nel giorno selezionato ignorando un'eventuale prima riga di intestazione giorno
       const exerciseLines = lines.filter((l, idx) => !(idx === 0 && dayHeaderRegex.test(l)));
       const newExercises = exerciseLines.map((line, idx) => parseExerciseLine(line, idx));
 
@@ -936,15 +950,17 @@ export default function App() {
     if (!activeClient) return;
     const today = getTodayStr(0);
     for (const ex of workout.exercises) {
+      const recorded = normalizeSetReps(ex).filter((r) => String(r).trim() !== '');
+      const repsSummary = recorded.length > 0 ? recorded.join('-') : ex.reps;
       await logHistoryEntry({
         clientId: activeClient.id,
         exerciseName: ex.name,
         weight: Number(ex.weight),
-        reps: ex.reps,
+        reps: repsSummary,
         date: today
       });
     }
-    showToast(`Carichi salvati nello storico di ${activeClient.name}!`);
+    showToast(`Carichi e colpi salvati nello storico di ${activeClient.name}!`);
   };
 
   const handleCreateClient = async (e) => {
@@ -962,7 +978,7 @@ export default function App() {
           id: 'w_' + Date.now(),
           dayName: 'Giorno A — Scheda Base',
           exercises: [
-            { id: 'e_' + Date.now(), name: 'Squat Bilanciere', sets: '4', reps: '10', weight: 30, rest: '90s', note: '' }
+            { id: 'e_' + Date.now(), name: 'Squat Bilanciere', sets: '4', reps: '10', weight: 30, rest: '90s', note: '', setReps: ['', '', '', ''] }
           ]
         }
       ]
@@ -999,13 +1015,14 @@ export default function App() {
   const handleAddExercise = async (e) => {
     e.preventDefault();
     if (!activeClient || !showAddExerciseModal || !newExForm.name) return;
+    const count = getSetsCount(newExForm.sets);
     const updatedWorkouts = activeClient.workouts.map((w) => {
       if (w.id !== showAddExerciseModal) return w;
       return {
         ...w,
         exercises: [
           ...w.exercises,
-          { id: 'ex_' + Date.now(), ...newExForm, weight: Number(newExForm.weight) }
+          { id: 'ex_' + Date.now(), ...newExForm, weight: Number(newExForm.weight), setReps: Array(count).fill('') }
         ]
       };
     });
@@ -1017,11 +1034,7 @@ export default function App() {
 
   const copyInvite = (client) => {
     const appUrl = window.location.origin;
-    const text = `Ciao ${client.name.split(' ')[0]}! Ecco il link per accedere alla tua scheda e prenotare gli allenamenti:
-${appUrl}
-
-Il tuo nome: ${client.name}
-La tua password: ${client.password}`;
+    const text = `Ciao ${client.name.split(' ')[0]}! Ecco il link per accedere alla tua scheda e prenotare gli allenamenti:\n${appUrl}\n\nIl tuo nome: ${client.name}\nLa tua password: ${client.password}`;
     navigator.clipboard?.writeText(text);
     setCopiedId(client.id);
     showToast('Invito WhatsApp copiato!');
@@ -1272,48 +1285,76 @@ La tua password: ${client.password}`;
                     </div>
 
                     <div className="divide-y divide-slate-100">
-                      {w.exercises.map((ex) => (
-                        <div key={ex.id} className="p-4 space-y-2.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-bold text-sm text-slate-900">{ex.name}</p>
-                              <p className="text-xs text-slate-500">
-                                {ex.sets} × {ex.reps} • Rec. {ex.rest}
-                              </p>
-                              {ex.note && <p className="text-[11px] text-rose-600 mt-0.5">{ex.note}</p>}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-lg font-extrabold text-rose-600">{ex.weight} kg</span>
-                              <button
-                                onClick={() => handleDeleteExercise(w.id, ex.id)}
-                                className="p-1.5 text-slate-300 hover:text-rose-600 rounded-lg"
-                                title="Rimuovi esercizio"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="text-[11px] text-slate-400">Aggiorna carico:</span>
-                            <div className="flex items-center gap-1.5">
-                              {[-2.5, -1, +1, +2.5].map((delta) => (
+                      {w.exercises.map((ex) => {
+                        const seriesArr = normalizeSetReps(ex);
+                        return (
+                          <div key={ex.id} className="p-4 space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-bold text-sm text-slate-900">{ex.name}</p>
+                                <p className="text-xs text-slate-500">
+                                  Target: {ex.sets} × {ex.reps} • Rec. {ex.rest}
+                                </p>
+                                {ex.note && <p className="text-[11px] text-rose-600 mt-0.5">{ex.note}</p>}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-lg font-extrabold text-rose-600">{ex.weight} kg</span>
                                 <button
-                                  key={delta}
-                                  onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                    delta > 0
-                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 active:bg-emerald-100'
-                                      : 'bg-slate-100 border-slate-200 text-slate-700 active:bg-slate-200'
-                                  }`}
+                                  onClick={() => handleDeleteExercise(w.id, ex.id)}
+                                  className="p-1.5 text-slate-300 hover:text-rose-600 rounded-lg"
+                                  title="Rimuovi esercizio"
                                 >
-                                  {delta > 0 ? `+${delta}` : delta}
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
-                              ))}
+                              </div>
+                            </div>
+
+                            <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                              <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                                Colpi effettuati per singola serie:
+                              </p>
+                              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                                {seriesArr.map((val, sIdx) => (
+                                  <div key={sIdx} className="flex flex-col items-center">
+                                    <span className="text-[10px] font-bold text-slate-400 mb-0.5">
+                                      S{sIdx + 1}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      placeholder={String(ex.reps).split('-')[0]}
+                                      value={val}
+                                      onChange={(e) =>
+                                        handleUpdateSetRep(activeClient, w.id, ex.id, sIdx, e.target.value)
+                                      }
+                                      className="w-full text-center bg-white border border-slate-200 rounded-lg py-1 text-xs font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <span className="text-[11px] text-slate-400">Aggiorna carico:</span>
+                              <div className="flex items-center gap-1.5">
+                                {[-2.5, -1, +1, +2.5].map((delta) => (
+                                  <button
+                                    key={delta}
+                                    onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                      delta > 0
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700 active:bg-emerald-100'
+                                        : 'bg-slate-100 border-slate-200 text-slate-700 active:bg-slate-200'
+                                    }`}
+                                  >
+                                    {delta > 0 ? `+${delta}` : delta}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="p-3 bg-slate-50 border-t border-slate-100">
@@ -1341,12 +1382,12 @@ La tua password: ${client.password}`;
         {coachTab === 'settings' && (
           <div className="space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="font-bold text-sm text-slate-900 mb-1">Orari Prenotabili dalle Atlete</h2>
+              <h2 className="font-bold text-sm text-slate-900 mb-1">Orari Prenotabili dalle Atlete (ogni 15 min)</h2>
               <p className="text-xs text-slate-500 mb-4">
-                Tocca gli orari in cui vuoi permettere alle ragazze di prenotarsi dal loro telefono.
+                Attiva gli orari di inizio lezione (es. 09:00, 09:15, 09:30...). Quando un'atleta prenota, i 60 minuti successivi si bloccano automaticamente.
               </p>
 
-              <div className="space-y-4">
+              <div className="space-y-5">
                 {[
                   { idx: 1, label: 'Lunedì' },
                   { idx: 2, label: 'Martedì' },
@@ -1357,16 +1398,19 @@ La tua password: ${client.password}`;
                 ].map((day) => {
                   const activeSlots = coachSettings.availableSlots?.[day.idx] || [];
                   return (
-                    <div key={day.idx} className="border-b border-slate-100 pb-3 last:border-0">
-                      <p className="text-xs font-bold text-slate-700 mb-2">{day.label}</p>
-                      <div className="flex flex-wrap gap-1.5">
+                    <div key={day.idx} className="border-b border-slate-100 pb-4 last:border-0">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-bold text-slate-800">{day.label}</p>
+                        <span className="text-[11px] text-slate-400">{activeSlots.length} attivi</span>
+                      </div>
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
                         {DEFAULT_SLOTS.map((slot) => {
                           const enabled = activeSlots.includes(slot);
                           return (
                             <button
                               key={slot}
                               onClick={() => toggleSlotForDay(day.idx, slot)}
-                              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                              className={`py-1.5 rounded-lg text-xs font-semibold transition ${
                                 enabled
                                   ? 'bg-slate-900 text-white'
                                   : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
@@ -1567,6 +1611,7 @@ La tua password: ${client.password}`;
               />
               <input
                 type="time"
+                step="900"
                 value={newApptForm.time}
                 onChange={(e) => setNewApptForm({ ...newApptForm, time: e.target.value })}
                 className="border border-slate-200 rounded-xl px-3 py-2 text-sm"

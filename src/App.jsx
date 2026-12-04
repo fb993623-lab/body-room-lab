@@ -29,7 +29,11 @@ import {
   Settings,
   UserCheck,
   ShieldCheck,
-  ClipboardPaste
+  ClipboardPaste,
+  Archive,
+  History,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -64,7 +68,6 @@ const getDayNameIt = (dateStr) => {
   return days[d.getDay()];
 };
 
-// Genera tutti gli orari ogni 15 minuti dalle 08:00 alle 21:00
 const DEFAULT_SLOTS = [];
 for (let h = 8; h <= 20; h++) {
   for (let m = 0; m < 60; m += 15) {
@@ -79,7 +82,6 @@ const timeToMinutes = (timeStr) => {
   return h * 60 + m;
 };
 
-// Verifica se uno slot da 60 minuti si sovrappone a una prenotazione esistente (es. 09:15 blocca fino alle 10:14, libero dalle 10:15)
 const isSlotBlockedByBookings = (slotStr, bookedTimes, lessonDurationMin = 60) => {
   const candidateStart = timeToMinutes(slotStr);
   const candidateEnd = candidateStart + lessonDurationMin;
@@ -90,14 +92,12 @@ const isSlotBlockedByBookings = (slotStr, bookedTimes, lessonDurationMin = 60) =
   });
 };
 
-// Restituisce il numero di serie numerico (es. "4" -> 4)
 const getSetsCount = (setsVal) => {
   const n = parseInt(String(setsVal || '').replace(/\D/g, ''), 10);
   if (isNaN(n) || n < 1) return 3;
   return Math.min(n, 10);
 };
 
-// Normalizza l'array dei colpi effettuati per singola serie
 const normalizeSetReps = (ex) => {
   const count = getSetsCount(ex.sets);
   const existing = Array.isArray(ex.setReps) ? ex.setReps : [];
@@ -111,6 +111,7 @@ const SEED_CLIENTS = [
     password: 'giulia123',
     goal: 'Ipertrofia Glutei & Tonificazione',
     notes: 'Focus su connessione mente-muscolo nello squat',
+    archivedWorkouts: [],
     workouts: [
       {
         id: 'w1',
@@ -208,8 +209,17 @@ export default function App() {
   const [pasteModalWorkoutId, setPasteModalWorkoutId] = useState(null);
   const [pastedText, setPastedText] = useState('');
   const [replaceExistingOnPaste, setReplaceExistingOnPaste] = useState(true);
+  const [archiveBeforePaste, setArchiveBeforePaste] = useState(true);
   const [showAddDayModal, setShowAddDayModal] = useState(false);
   const [newDayName, setNewDayName] = useState('');
+
+  // Nuovi stati per Archivio Schede e Storico Carichi
+  const [showArchiveModal, setShowArchiveModal] = useState(false);
+  const [archiveTitle, setArchiveTitle] = useState('');
+  const [expandedArchiveId, setExpandedArchiveId] = useState(null);
+  const [showClientArchive, setShowClientArchive] = useState(false);
+  const [showCoachHistoryModal, setShowCoachHistoryModal] = useState(false);
+  const [selectedExerciseFilter, setSelectedExerciseFilter] = useState('ALL');
 
   const showToast = (msg) => {
     setToast(msg);
@@ -296,6 +306,35 @@ export default function App() {
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', updatedClient.id), updatedClient);
     }
+  };
+
+  const buildArchiveSnapshot = (clientObj, customTitle = '') => {
+    const today = getTodayStr(0);
+    return {
+      id: 'arch_' + Date.now(),
+      title: customTitle.trim() || `Scheda del ${formatDateIt(today)}`,
+      archivedDate: today,
+      goal: clientObj.goal || '',
+      workouts: JSON.parse(JSON.stringify(clientObj.workouts || []))
+    };
+  };
+
+  const handleArchiveCurrentPlan = async (e) => {
+    e.preventDefault();
+    if (!activeClient) return;
+    const snap = buildArchiveSnapshot(activeClient, archiveTitle);
+    const nextArchives = [snap, ...(activeClient.archivedWorkouts || [])];
+    await saveClientData({ ...activeClient, archivedWorkouts: nextArchives });
+    setArchiveTitle('');
+    setShowArchiveModal(false);
+    showToast('Scheda salvata in archivio!');
+  };
+
+  const handleDeleteArchive = async (clientObj, archiveId) => {
+    if (!window.confirm('Eliminare questa scheda dall’archivio storico?')) return;
+    const nextArchives = (clientObj.archivedWorkouts || []).filter((a) => a.id !== archiveId);
+    await saveClientData({ ...clientObj, archivedWorkouts: nextArchives });
+    showToast('Scheda rimossa dall’archivio.');
   };
 
   const handleUpdateSetRep = async (clientObj, workoutId, exerciseId, setIndex, value) => {
@@ -505,7 +544,7 @@ export default function App() {
       </div>
     );
   }
- if (session.role === 'client') {
+  if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
     if (!me) return null;
 
@@ -514,13 +553,21 @@ export default function App() {
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
     const myHistory = history.filter((h) => h.clientId === me.id);
+    const myArchives = me.archivedWorkouts || [];
 
     const prs = {};
-    myHistory.forEach((h) => {
-      if (!prs[h.exerciseName] || h.weight > prs[h.exerciseName]) {
-        prs[h.exerciseName] = h.weight;
-      }
-    });
+    const historyByExercise = {};
+    [...myHistory]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .forEach((h) => {
+        if (!prs[h.exerciseName] || h.weight > prs[h.exerciseName]) {
+          prs[h.exerciseName] = h.weight;
+        }
+        if (!historyByExercise[h.exerciseName]) {
+          historyByExercise[h.exerciseName] = [];
+        }
+        historyByExercise[h.exerciseName].push(h);
+      });
 
     const next7Days = Array.from({ length: 7 }, (_, i) => getTodayStr(i));
     const dayOfWeek = new Date(selectedDate + 'T12:00:00').getDay();
@@ -654,6 +701,65 @@ export default function App() {
                   </div>
                 </div>
               ))}
+
+              {myArchives.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <button
+                    onClick={() => setShowClientArchive(!showClientArchive)}
+                    className="w-full px-4 py-3.5 flex items-center justify-between text-left bg-slate-100/70 hover:bg-slate-100 transition"
+                  >
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                      <Archive className="w-4 h-4 text-rose-500" />
+                      Archivio Schede Precedenti ({myArchives.length})
+                    </span>
+                    {showClientArchive ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+                  </button>
+
+                  {showClientArchive && (
+                    <div className="p-4 space-y-3 divide-y divide-slate-100">
+                      {myArchives.map((arch) => {
+                        const isOpen = expandedArchiveId === arch.id;
+                        return (
+                          <div key={arch.id} className="pt-3 first:pt-0">
+                            <button
+                              onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
+                              className="w-full flex items-center justify-between text-left py-1"
+                            >
+                              <div>
+                                <p className="text-xs font-bold text-slate-900">{arch.title}</p>
+                                <p className="text-[11px] text-slate-400">Archiviata il {formatDateIt(arch.archivedDate)}</p>
+                              </div>
+                              <span className="text-xs font-semibold text-rose-600">
+                                {isOpen ? 'Chiudi' : 'Rileggi'}
+                              </span>
+                            </button>
+
+                            {isOpen && (
+                              <div className="mt-2.5 space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                                {(arch.workouts || []).map((aw) => (
+                                  <div key={aw.id}>
+                                    <p className="text-xs font-bold text-slate-800 mb-1">{aw.dayName}</p>
+                                    <ul className="space-y-1">
+                                      {(aw.exercises || []).map((aex) => (
+                                        <li key={aex.id} className="text-[11px] text-slate-600 flex justify-between">
+                                          <span>
+                                            • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
+                                          </span>
+                                          <span className="font-bold text-slate-800">{aex.weight} kg</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -773,24 +879,29 @@ export default function App() {
                 )}
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <h2 className="font-bold text-sm text-slate-900 mb-3">Storico Ultime Sedute</h2>
-                <div className="space-y-2">
-                  {[...myHistory]
-                    .sort((a, b) => b.date.localeCompare(a.date))
-                    .slice(0, 15)
-                    .map((h) => (
-                      <div key={h.id} className="flex items-center justify-between text-xs py-2 border-b border-slate-100 last:border-0">
-                        <div>
-                          <p className="font-semibold text-slate-800">{h.exerciseName}</p>
-                          <p className="text-slate-400">{formatDateIt(h.date)} • Colpi: {h.reps}</p>
-                        </div>
-                        <span className="font-bold bg-rose-50 text-rose-600 px-2.5 py-1 rounded-lg">
-                          {h.weight} kg
-                        </span>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                  <History className="w-4 h-4 text-rose-500" /> Storico Carichi per Esercizio
+                </h2>
+                {Object.keys(historyByExercise).length === 0 ? (
+                  <p className="text-xs text-slate-500">Nessun carico ancora salvato.</p>
+                ) : (
+                  Object.entries(historyByExercise).map(([exName, entries]) => (
+                    <div key={exName} className="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                      <p className="text-xs font-bold text-slate-900 mb-1.5">{exName}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {entries.slice(0, 8).map((entry) => (
+                          <span
+                            key={entry.id}
+                            className="text-[11px] bg-white border border-slate-200 px-2 py-1 rounded-lg text-slate-700"
+                          >
+                            {formatDateIt(entry.date).slice(0, 5)}: <strong className="text-rose-600">{entry.weight}kg</strong> ({entry.reps})
+                          </span>
+                        ))}
                       </div>
-                    ))}
-                </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -833,6 +944,12 @@ export default function App() {
   const dayAppointments = appointments
     .filter((a) => a.date === selectedDate)
     .sort((a, b) => a.time.localeCompare(b.time));
+
+  const activeClientHistory = activeClient
+    ? history.filter((h) => h.clientId === activeClient.id).sort((a, b) => b.date.localeCompare(a.date))
+    : [];
+
+  const activeClientExerciseNames = Array.from(new Set(activeClientHistory.map((h) => h.exerciseName)));
 
   const handleUpdateWeight = async (workoutId, exerciseId, delta) => {
     if (!activeClient) return;
@@ -903,6 +1020,11 @@ export default function App() {
     const dayHeaderRegex = /^(?:giorno|allenamento|seduta|scheda|day)\s+[a-z0-9]+/i;
     const hasMultipleDays = lines.filter((l) => dayHeaderRegex.test(l)).length >= 2;
 
+    let nextArchives = [...(activeClient.archivedWorkouts || [])];
+    if (replaceExistingOnPaste && archiveBeforePaste && (activeClient.workouts || []).length > 0) {
+      nextArchives = [buildArchiveSnapshot(activeClient), ...nextArchives];
+    }
+
     if (hasMultipleDays) {
       const parsedDays = [];
       let currentDay = null;
@@ -924,8 +1046,8 @@ export default function App() {
         ? parsedDays
         : [...(activeClient.workouts || []), ...parsedDays];
 
-      await saveClientData({ ...activeClient, workouts: finalWorkouts });
-      showToast(`Importati ${parsedDays.length} giorni di scheda!`);
+      await saveClientData({ ...activeClient, workouts: finalWorkouts, archivedWorkouts: nextArchives });
+      showToast(`Importati ${parsedDays.length} giorni${replaceExistingOnPaste && archiveBeforePaste ? ' (vecchia scheda archiviata)' : ''}!`);
     } else {
       const exerciseLines = lines.filter((l, idx) => !(idx === 0 && dayHeaderRegex.test(l)));
       const newExercises = exerciseLines.map((line, idx) => parseExerciseLine(line, idx));
@@ -938,8 +1060,8 @@ export default function App() {
         };
       });
 
-      await saveClientData({ ...activeClient, workouts: updatedWorkouts });
-      showToast(`Importati ${newExercises.length} esercizi!`);
+      await saveClientData({ ...activeClient, workouts: updatedWorkouts, archivedWorkouts: nextArchives });
+      showToast(`Importati ${newExercises.length} esercizi${replaceExistingOnPaste && archiveBeforePaste ? ' (vecchia scheda archiviata)' : ''}!`);
     }
 
     setPastedText('');
@@ -973,6 +1095,7 @@ export default function App() {
       password: newClientForm.password.trim(),
       goal: newClientForm.goal.trim() || 'Tonificazione & Forza',
       notes: newClientForm.notes.trim(),
+      archivedWorkouts: [],
       workouts: [
         {
           id: 'w_' + Date.now(),
@@ -1226,28 +1349,51 @@ export default function App() {
 
             {activeClient && (
               <>
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-bold text-slate-900 text-base">{activeClient.name}</h2>
-                    <p className="text-xs text-slate-500">{activeClient.goal}</p>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Password App: <strong className="text-slate-700">{activeClient.password}</strong>
-                    </p>
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-bold text-slate-900 text-base">{activeClient.name}</h2>
+                      <p className="text-xs text-slate-500">{activeClient.goal}</p>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Password App: <strong className="text-slate-700">{activeClient.password}</strong>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => copyInvite(activeClient)}
+                        className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
+                      >
+                        {copiedId === activeClient.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                        Invito WhatsApp
+                      </button>
+                      <button
+                        onClick={() => handleDeleteClient(activeClient)}
+                        className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200"
+                        title="Elimina Atleta"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
+
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
                     <button
-                      onClick={() => copyInvite(activeClient)}
-                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
+                      onClick={() => {
+                        setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
+                        setShowArchiveModal(true);
+                      }}
+                      className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                     >
-                      {copiedId === activeClient.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                      Copia Invito WhatsApp
+                      <Archive className="w-3.5 h-3.5 text-rose-500" /> Archivia Scheda Attuale
                     </button>
                     <button
-                      onClick={() => handleDeleteClient(activeClient)}
-                      className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200"
-                      title="Elimina Atleta"
+                      onClick={() => {
+                        setSelectedExerciseFilter('ALL');
+                        setShowCoachHistoryModal(true);
+                      }}
+                      className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <History className="w-3.5 h-3.5 text-rose-500" /> Storico Carichi ({activeClientHistory.length})
                     </button>
                   </div>
                 </div>
@@ -1362,7 +1508,7 @@ export default function App() {
                         onClick={() => handleSaveWorkoutSession(w)}
                         className="w-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold py-3 rounded-xl shadow-sm transition"
                       >
-                        Salva Sessione & Aggiorna Storico Progressi
+                        Salva Sessione & Aggiorna Storico Carichi
                       </button>
                     </div>
                   </div>
@@ -1374,6 +1520,70 @@ export default function App() {
                 >
                   <Plus className="w-4 h-4" /> Aggiungi Giorno di Scheda (es. Giorno B / C)
                 </button>
+
+                {(activeClient.archivedWorkouts || []).length > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                    <h3 className="font-bold text-xs uppercase text-slate-500 flex items-center gap-1.5">
+                      <Archive className="w-4 h-4 text-rose-500" />
+                      Schede Archiviate di {activeClient.name} ({activeClient.archivedWorkouts.length})
+                    </h3>
+                    <div className="divide-y divide-slate-100">
+                      {activeClient.archivedWorkouts.map((arch) => {
+                        const isOpen = expandedArchiveId === arch.id;
+                        return (
+                          <div key={arch.id} className="py-2.5 first:pt-0 last:pb-0">
+                            <div className="flex items-center justify-between">
+                              <button
+                                onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
+                                className="text-left"
+                              >
+                                <p className="text-xs font-bold text-slate-900">{arch.title}</p>
+                                <p className="text-[11px] text-slate-400">
+                                  Salvata il {formatDateIt(arch.archivedDate)} • {(arch.workouts || []).length} giorni
+                                </p>
+                              </button>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
+                                  className="text-xs font-semibold text-rose-600"
+                                >
+                                  {isOpen ? 'Chiudi' : 'Apri'}
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteArchive(activeClient, arch.id)}
+                                  className="p-1 text-slate-300 hover:text-rose-600"
+                                  title="Elimina da archivio"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <div className="mt-2.5 space-y-2.5 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                                {(arch.workouts || []).map((aw) => (
+                                  <div key={aw.id}>
+                                    <p className="text-xs font-bold text-slate-800 mb-1">{aw.dayName}</p>
+                                    <ul className="space-y-1">
+                                      {(aw.exercises || []).map((aex) => (
+                                        <li key={aex.id} className="text-[11px] text-slate-600 flex justify-between">
+                                          <span>
+                                            • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
+                                          </span>
+                                          <span className="font-bold text-slate-800">{aex.weight} kg</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -1478,6 +1688,80 @@ export default function App() {
         </button>
       </nav>
 
+      {showArchiveModal && activeClient && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleArchiveCurrentPlan} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
+            <div>
+              <h3 className="font-bold text-lg text-slate-900">Archivia Scheda Attuale</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Salva una copia completa della scheda attuale di <strong>{activeClient.name}</strong> nello storico, così lei potrà rileggerla anche quando le assegnerai la nuova scheda.
+              </p>
+            </div>
+            <input
+              required
+              placeholder="Nome scheda (es. Mesociclo Ottobre/Novembre)"
+              value={archiveTitle}
+              onChange={(e) => setArchiveTitle(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowArchiveModal(false)} className="px-4 py-2 text-sm text-slate-500">
+                Annulla
+              </button>
+              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+                Salva in Archivio
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showCoachHistoryModal && activeClient && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-lg text-slate-900">Storico Carichi — {activeClient.name}</h3>
+              <button onClick={() => setShowCoachHistoryModal(false)} className="text-xs text-slate-500 font-semibold">
+                Chiudi
+              </button>
+            </div>
+
+            <select
+              value={selectedExerciseFilter}
+              onChange={(e) => setSelectedExerciseFilter(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold"
+            >
+              <option value="ALL">Tutti gli esercizi ({activeClientHistory.length} registrazioni)</option>
+              {activeClientExerciseNames.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+
+            <div className="overflow-y-auto space-y-2 pr-1 flex-1">
+              {activeClientHistory.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  Nessun carico ancora salvato. Premi "Salva Sessione & Aggiorna Storico Carichi" sotto una scheda per registrare i dati.
+                </p>
+              ) : (
+                activeClientHistory
+                  .filter((h) => selectedExerciseFilter === 'ALL' || h.exerciseName === selectedExerciseFilter)
+                  .map((h) => (
+                    <div key={h.id} className="flex items-center justify-between bg-slate-50 border border-slate-100 p-3 rounded-xl text-xs">
+                      <div>
+                        <p className="font-bold text-slate-900">{h.exerciseName}</p>
+                        <p className="text-slate-400">{formatDateIt(h.date)} • Colpi: {h.reps}</p>
+                      </div>
+                      <span className="font-extrabold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg">
+                        {h.weight} kg
+                      </span>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {pasteModalWorkoutId && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <form onSubmit={handlePasteWorkoutSubmit} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
@@ -1490,22 +1774,36 @@ export default function App() {
 
             <textarea
               required
-              rows={8}
+              rows={7}
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
               placeholder={`Esempio:\nHip Thrust Bilanciere 4x10 60kg rec 90s - pausa 2s\nSquat 4x8 50kg rec 90s\nLeg Curl 3x12 30kg rec 60s`}
               className="w-full border border-slate-200 rounded-2xl p-3.5 text-xs font-mono focus:outline-none focus:border-rose-500"
             />
 
-            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={replaceExistingOnPaste}
-                onChange={(e) => setReplaceExistingOnPaste(e.target.checked)}
-                className="rounded text-rose-500"
-              />
-              Sostituisci gli esercizi attuali (deseleziona per aggiungerli in coda)
-            </label>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={replaceExistingOnPaste}
+                  onChange={(e) => setReplaceExistingOnPaste(e.target.checked)}
+                  className="rounded text-rose-500"
+                />
+                Sostituisci gli esercizi attuali
+              </label>
+
+              {replaceExistingOnPaste && (
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pl-5">
+                  <input
+                    type="checkbox"
+                    checked={archiveBeforePaste}
+                    onChange={(e) => setArchiveBeforePaste(e.target.checked)}
+                    className="rounded text-rose-500"
+                  />
+                  Archivia prima automaticamente la vecchia scheda nello storico
+                </label>
+              )}
+            </div>
 
             <div className="flex justify-end gap-2 pt-1">
               <button

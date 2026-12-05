@@ -39,7 +39,9 @@ import {
   Wallet,
   Play,
   Ruler,
-  Sparkles
+  Sparkles,
+  Download,
+  Share
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -350,12 +352,58 @@ export default function App() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [lightboxImg, setLightboxImg] = useState(null);
 
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+  const [isAppInstalled, setIsAppInstalled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true
+    );
+  });
+  const [isIosDevice] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+  });
+  const [showIosInstallGuide, setShowIosInstallGuide] = useState(false);
+
   const [videoForm, setVideoForm] = useState({ title: '', category: 'Glutei & Gambe', url: '' });
   const [videoSearch, setVideoSearch] = useState('');
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3200);
+  };
+
+  useEffect(() => {
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const handleAppInstalled = () => {
+      setIsAppInstalled(true);
+      setInstallPromptEvent(null);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallAppClick = async () => {
+    if (installPromptEvent) {
+      installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice;
+      if (choice.outcome === 'accepted') {
+        setIsAppInstalled(true);
+        setInstallPromptEvent(null);
+      }
+    } else if (isIosDevice) {
+      setShowIosInstallGuide(!showIosInstallGuide);
+    } else {
+      showToast('Apri il menu del browser (⋮) e seleziona "Installa app".');
+    }
   };
 
   useEffect(() => {
@@ -976,13 +1024,43 @@ export default function App() {
         )}
 
         <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
-          <div className="max-w-lg mx-auto flex items-center gap-3.5">
-            <BRLMonogramLogo className="w-11 h-11 shrink-0 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.15)]" />
-            <div>
-              <p className="text-[10px] text-amber-400 font-bold uppercase tracking-[0.22em]">Body Room Lab</p>
-              <h1 className="text-xl font-extrabold tracking-tight text-white">Ciao, {me.name.split(' ')[0]}</h1>
-              <p className="text-xs text-zinc-400 mt-0.5">{me.goal}</p>
+          <div className="max-w-lg mx-auto space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5">
+                <BRLMonogramLogo className="w-11 h-11 shrink-0 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.15)]" />
+                <div>
+                  <p className="text-[10px] text-amber-400 font-bold uppercase tracking-[0.22em]">Body Room Lab</p>
+                  <h1 className="text-xl font-extrabold tracking-tight text-white">Ciao, {me.name.split(' ')[0]}</h1>
+                  <p className="text-xs text-zinc-400 mt-0.5">{me.goal}</p>
+                </div>
+              </div>
+
+              {!isAppInstalled && (installPromptEvent || isIosDevice) && (
+                <button
+                  onClick={handleInstallAppClick}
+                  className="shrink-0 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 text-xs font-extrabold px-3 py-2 rounded-xl shadow-lg shadow-amber-500/20 flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Carica in App
+                </button>
+              )}
             </div>
+
+            {!isAppInstalled && showIosInstallGuide && (
+              <div className="bg-zinc-900 border border-amber-500/40 rounded-2xl p-3 text-xs text-zinc-200 flex items-start justify-between gap-2">
+                <p className="leading-relaxed">
+                  Su iPhone: tocca l’icona <Share className="w-3.5 h-3.5 inline text-amber-400 mx-0.5" />{' '}
+                  <strong className="text-white">Condividi</strong> in basso su Safari e poi{' '}
+                  <strong className="text-amber-400">Aggiungi alla schermata Home</strong>.
+                </p>
+                <button
+                  onClick={() => setShowIosInstallGuide(false)}
+                  className="text-zinc-400 hover:text-white font-bold px-1"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
           </div>
         </header>
 

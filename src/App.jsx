@@ -45,7 +45,10 @@ import {
   Activity,
   BarChart3,
   Eye,
-  LogIn
+  LogIn,
+  StickyNote,
+  CalendarOff,
+  Scale
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -99,6 +102,63 @@ const getHoursUntilAppointment = (dateStr, timeStr) => {
   return (target.getTime() - Date.now()) / (1000 * 60 * 60);
 };
 
+// Espande un intervallo di date (inizio -> fine) in array di stringhe YYYY-MM-DD
+const expandDateRange = (startStr, endStr) => {
+  if (!startStr) return [];
+  const end = endStr && endStr >= startStr ? endStr : startStr;
+  const result = [];
+  const cur = new Date(startStr + 'T12:00:00');
+  const last = new Date(end + 'T12:00:00');
+  let safety = 0;
+  while (cur <= last && safety < 180) {
+    result.push(cur.toISOString().split('T')[0]);
+    cur.setDate(cur.getDate() + 1);
+    safety++;
+  }
+  return result;
+};
+
+// Calcola i dischi per lato sul bilanciere
+const calculateBarbellPlates = (targetTotalKg, barWeightKg) => {
+  const total = Math.max(0, Number(targetTotalKg) || 0);
+  const bar = Math.max(0, Number(barWeightKg) || 0);
+  if (total <= bar) {
+    return { perSideKg: 0, plates: [], remainderKg: 0, actualTotalKg: bar };
+  }
+  const availablePlates = [25, 20, 15, 10, 5, 2.5, 1.25];
+  const perSideTarget = (total - bar) / 2;
+  let remaining = Math.round(perSideTarget * 100) / 100;
+  const plates = [];
+
+  for (const plate of availablePlates) {
+    while (remaining + 0.001 >= plate) {
+      plates.push(plate);
+      remaining = Math.round((remaining - plate) * 100) / 100;
+    }
+  }
+
+  const loadedPerSide = plates.reduce((acc, p) => acc + p, 0);
+  const actualTotalKg = Math.round((bar + loadedPerSide * 2) * 100) / 100;
+  const remainderKg = Math.round((total - actualTotalKg) * 100) / 100;
+
+  return {
+    perSideKg: Math.round(perSideTarget * 100) / 100,
+    plates,
+    remainderKg,
+    actualTotalKg
+  };
+};
+
+const getPlateBadgeStyle = (kg) => {
+  if (kg === 25) return 'bg-rose-600 text-white border-rose-400 h-16';
+  if (kg === 20) return 'bg-blue-600 text-white border-blue-400 h-15';
+  if (kg === 15) return 'bg-amber-400 text-zinc-950 border-amber-200 h-14';
+  if (kg === 10) return 'bg-emerald-600 text-white border-emerald-400 h-12';
+  if (kg === 5) return 'bg-zinc-100 text-zinc-950 border-white h-10';
+  if (kg === 2.5) return 'bg-zinc-700 text-white border-zinc-500 h-9';
+  return 'bg-zinc-800 text-amber-300 border-zinc-600 h-8';
+};
+
 const DEFAULT_SLOTS = [];
 for (let h = 8; h <= 20; h++) {
   for (let m = 0; m < 60; m += 15) {
@@ -144,7 +204,6 @@ const getSlotAvailability = (slotStr, bookedTimes, maxCapacity = 2, lessonDurati
   };
 };
 
-// AGGIORNATO: Di default mostra sempre 4 caselle (o il numero specificato dall'utente fino a 10)
 const getSetsCount = (setsVal) => {
   const n = parseInt(String(setsVal || '').replace(/\D/g, ''), 10);
   if (isNaN(n) || n < 4) return 4;
@@ -185,6 +244,7 @@ const SEED_CLIENTS = [
     password: 'giulia123',
     goal: 'Ipertrofia Glutei & Tonificazione',
     notes: 'Focus su connessione mente-muscolo nello squat',
+    coachPrivateNote: 'Controllare retroversione bacino in chiusura Hip Thrust.',
     billing: {
       lessonsCount: 8,
       lessonsUsed: 0,
@@ -283,11 +343,12 @@ export default function App() {
   const [clients, setClients] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [history, setHistory] = useState([]);
-  const [activityLogs, setActivityLogs] = useState([]); // NUOVO: Registro eventi live per la Dashboard
+  const [activityLogs, setActivityLogs] = useState([]);
   const [coachSettings, setCoachSettings] = useState({
     coachPassword: 'coach123',
     maxAthletesPerSlot: 2,
     videoLibrary: [],
+    blockedDates: [], // Array di { date: 'YYYY-MM-DD', reason: 'Ferie' }
     availableSlots: {
       1: ['09:00', '10:00', '11:00', '16:00', '17:00', '18:00', '19:00'],
       2: ['09:00', '10:00', '15:00', '16:00', '17:00', '18:00'],
@@ -374,14 +435,28 @@ export default function App() {
 
   const [videoForm, setVideoForm] = useState({ title: '', category: 'Glutei & Gambe', url: '' });
   const [videoSearch, setVideoSearch] = useState('');
-  const [dashFilter, setDashFilter] = useState('ALL'); // Filtro log dashboard
+  const [dashFilter, setDashFilter] = useState('ALL');
+
+  // Stati per Promemoria Privato Coach
+  const [privateNoteDraft, setPrivateNoteDraft] = useState('');
+
+  // Stati per Gestione Ferie / Chiusure
+  const [holidayForm, setHolidayForm] = useState({
+    startDate: getTodayStr(0),
+    endDate: getTodayStr(0),
+    reason: 'Ferie / Chiusura Studio'
+  });
+
+  // Stati per Calcolatore Bilanciere
+  const [barWeight, setBarWeight] = useState(20);
+  const [baseLoadKg, setBaseLoadKg] = useState(80);
+  const [selectedPct, setSelectedPct] = useState(100);
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3200);
   };
 
-  // NUOVA FUNZIONE: Registra le attività delle atlete su Firebase/LocalStorage in tempo reale
   const logActivity = async (clientId, clientName, type, details) => {
     const id = 'log_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
     const now = new Date();
@@ -392,7 +467,7 @@ export default function App() {
       id,
       clientId,
       clientName,
-      type, // 'login' | 'video' | 'booking'
+      type,
       details,
       date: dateStr,
       time: timeStr,
@@ -518,6 +593,12 @@ export default function App() {
       setActiveClientId(clients[0].id);
     }
   }, [clients]);
+
+  // Sincronizza il campo promemoria privato quando cambi atleta selezionata
+  useEffect(() => {
+    const found = clients.find((c) => c.id === activeClientId);
+    setPrivateNoteDraft(found?.coachPrivateNote || '');
+  }, [activeClientId, clients]);
 
   const saveClientData = async (updatedClient) => {
     if (!isFirebaseConfigured) {
@@ -885,7 +966,6 @@ export default function App() {
         setSession(s);
         localStorage.setItem('fitcoach_session', JSON.stringify(s));
         setPasswordInput('');
-        // REGISTRA ACCESSO IN DASHBOARD
         await logActivity(client.id, client.name, 'login', 'Accesso effettuato nell’app');
       } else {
         setLoginError('Password errata. Chiedi al tuo Coach se l’hai dimenticata.');
@@ -980,6 +1060,8 @@ export default function App() {
     );
   }
   const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
+  const blockedDatesList = coachSettings.blockedDates || [];
+  const getBlockedInfo = (dateStr) => blockedDatesList.find((b) => b.date === dateStr) || null;
 
   if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
@@ -1014,12 +1096,14 @@ export default function App() {
 
     const next7Days = Array.from({ length: 7 }, (_, i) => getTodayStr(i));
     const dayOfWeek = new Date(selectedDate + 'T12:00:00').getDay();
-    const availableForDay = coachSettings.availableSlots?.[dayOfWeek] || [];
+    const blockedDayInfo = getBlockedInfo(selectedDate);
+    const availableForDay = blockedDayInfo ? [] : (coachSettings.availableSlots?.[dayOfWeek] || []);
     const bookedOnSelectedDate = appointments
       .filter((a) => a.date === selectedDate && a.status !== 'cancelled' && a.status !== 'late_cancelled')
       .map((a) => a.time);
 
     const handleBookSlot = async (time) => {
+      if (getBlockedInfo(selectedDate)) return;
       const alreadyMine = myAppointments.some((a) => a.date === selectedDate && a.time === time);
       if (alreadyMine) return;
       const { blocked } = getSlotAvailability(time, bookedOnSelectedDate, maxPerSlot, 60);
@@ -1350,18 +1434,24 @@ export default function App() {
                 <div className="flex gap-2 overflow-x-auto pb-2">
                   {next7Days.map((d) => {
                     const active = d === selectedDate;
+                    const isClosed = Boolean(getBlockedInfo(d));
                     return (
                       <button
                         key={d}
                         onClick={() => setSelectedDate(d)}
                         className={`shrink-0 px-3.5 py-2.5 rounded-2xl border text-center transition ${
                           active
-                            ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow-lg shadow-amber-500/20'
+                            ? isClosed
+                              ? 'bg-rose-500/25 text-rose-200 border-rose-500/50'
+                              : 'bg-gradient-to-b from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow-lg shadow-amber-500/20'
+                            : isClosed
+                            ? 'bg-zinc-950 text-rose-400/80 border-rose-900/50'
                             : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
                         }`}
                       >
                         <div className="text-[11px] opacity-80">{getDayNameIt(d).slice(0, 3)}</div>
                         <div className="text-sm font-extrabold">{d.slice(8, 10)}/{d.slice(5, 7)}</div>
+                        {isClosed && <div className="text-[9px] font-bold uppercase">Chiuso</div>}
                       </button>
                     );
                   })}
@@ -1373,7 +1463,13 @@ export default function App() {
                 <p className="text-[11px] text-zinc-500 mb-2">
                   Ogni fascia oraria accoglie fino a {maxPerSlot} {maxPerSlot === 1 ? 'atleta' : 'atlete'} contemporaneamente.
                 </p>
-                {availableForDay.length === 0 ? (
+                {blockedDayInfo ? (
+                  <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-6 text-center space-y-1">
+                    <CalendarOff className="w-7 h-7 text-rose-400 mx-auto mb-1" />
+                    <p className="text-sm font-bold text-rose-300">Studio Chiuso in questa data</p>
+                    <p className="text-xs text-zinc-400">{blockedDayInfo.reason || 'Giornata non prenotabile'}</p>
+                  </div>
+                ) : availableForDay.length === 0 ? (
                   <div className="bg-zinc-900 rounded-2xl p-6 text-center text-xs text-zinc-400 border border-zinc-800">
                     Nessun orario disponibile in questa giornata.
                   </div>
@@ -1581,6 +1677,7 @@ export default function App() {
   const dayAppointments = appointments
     .filter((a) => a.date === selectedDate)
     .sort((a, b) => a.time.localeCompare(b.time));
+  const selectedDateBlocked = getBlockedInfo(selectedDate);
 
   const [calYear, calMon] = calendarMonth.split('-').map(Number);
   const daysInMonthCount = new Date(calYear, calMon, 0).getDate();
@@ -1636,6 +1733,10 @@ export default function App() {
     showToast('Registro attività svuotato.');
   };
 
+  // Calcolo live per la scheda Bilanciere
+  const targetCalculatedKg = Math.round(((Number(baseLoadKg) || 0) * selectedPct) / 100 * 4) / 4;
+  const barbellResult = calculateBarbellPlates(targetCalculatedKg, barWeight);
+
   const activeClientHistory = activeClient
     ? history.filter((h) => h.clientId === activeClient.id).sort((a, b) => b.date.localeCompare(a.date))
     : [];
@@ -1654,6 +1755,33 @@ export default function App() {
     0
   );
   const clientsToCollect = clients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
+
+  const handleSavePrivateNote = async () => {
+    if (!activeClient) return;
+    await saveClientData({ ...activeClient, coachPrivateNote: privateNoteDraft.trim() });
+    showToast('Promemoria privato salvato!');
+  };
+
+  const handleAddHolidayRange = async (e) => {
+    e.preventDefault();
+    const datesToAdd = expandDateRange(holidayForm.startDate, holidayForm.endDate);
+    if (datesToAdd.length === 0) return;
+
+    const existingMap = new Map((coachSettings.blockedDates || []).map((b) => [b.date, b]));
+    datesToAdd.forEach((d) => {
+      existingMap.set(d, { date: d, reason: holidayForm.reason.trim() || 'Ferie / Studio Chiuso' });
+    });
+
+    const nextBlocked = Array.from(existingMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    await saveSettings({ ...coachSettings, blockedDates: nextBlocked });
+    showToast(`Bloccati ${datesToAdd.length} ${datesToAdd.length === 1 ? 'giorno' : 'giorni'} per ferie/chiusura!`);
+  };
+
+  const handleRemoveBlockedDate = async (dateStr) => {
+    const nextBlocked = (coachSettings.blockedDates || []).filter((b) => b.date !== dateStr);
+    await saveSettings({ ...coachSettings, blockedDates: nextBlocked });
+    showToast('Giorno riaperto alle prenotazioni.');
+  };
 
   const handleUpdateWeight = async (workoutId, exerciseId, delta) => {
     if (!activeClient) return;
@@ -1799,6 +1927,7 @@ export default function App() {
       password: newClientForm.password.trim(),
       goal: newClientForm.goal.trim() || 'Tonificazione & Forza',
       notes: newClientForm.notes.trim(),
+      coachPrivateNote: '',
       billing: {
         lessonsCount: 8,
         lessonsUsed: 0,
@@ -2041,19 +2170,34 @@ export default function App() {
                         (a) => a.date === dateStr && a.status !== 'cancelled' && a.status !== 'late_cancelled'
                       ).length;
                       const isSelected = selectedDate === dateStr;
+                      const isBlocked = Boolean(getBlockedInfo(dateStr));
                       return (
                         <button
                           key={dateStr}
                           onClick={() => setSelectedDate(dateStr)}
                           className={`py-1.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center transition ${
                             isSelected
-                              ? 'bg-amber-400 text-zinc-950 border-amber-400 shadow'
+                              ? isBlocked
+                                ? 'bg-rose-500 text-white border-rose-400 shadow'
+                                : 'bg-amber-400 text-zinc-950 border-amber-400 shadow'
+                              : isBlocked
+                              ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
                               : 'bg-zinc-950/80 text-zinc-200 border-zinc-800 hover:border-amber-400/50'
                           }`}
                         >
                           <span>{dayNum}</span>
-                          <span className={`text-[9px] leading-none mt-0.5 ${isSelected ? 'text-zinc-900 font-extrabold' : 'text-amber-400'}`}>
-                            {count > 0 ? `${count} app.` : '·'}
+                          <span
+                            className={`text-[9px] leading-none mt-0.5 ${
+                              isSelected
+                                ? isBlocked
+                                  ? 'text-white font-extrabold'
+                                  : 'text-zinc-900 font-extrabold'
+                                : isBlocked
+                                ? 'text-rose-400 font-bold'
+                                : 'text-amber-400'
+                            }`}
+                          >
+                            {isBlocked ? 'Ferie' : count > 0 ? `${count} app.` : '·'}
                           </span>
                         </button>
                       );
@@ -2093,6 +2237,24 @@ export default function App() {
                 <ChevronRight className="w-5 h-5" />
               </button>
             </div>
+
+            {selectedDateBlocked && (
+              <div className="bg-rose-500/15 border border-rose-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <CalendarOff className="w-5 h-5 text-rose-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-extrabold text-rose-300">Giornata Bloccata (Prenotazioni Sospese)</p>
+                    <p className="text-[11px] text-zinc-300">{selectedDateBlocked.reason}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleRemoveBlockedDate(selectedDate)}
+                  className="text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200 px-2.5 py-1.5 rounded-xl shrink-0"
+                >
+                  Riapri
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-zinc-200 text-sm">
@@ -2264,6 +2426,36 @@ export default function App() {
                   </div>
 
                   <div className="p-4 space-y-3">
+                    {/* NUOVO RIQUADRO PROMEMORIA PRIVATO COACH */}
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                          <StickyNote className="w-4 h-4 text-amber-400" /> Promemoria Privato Coach
+                        </span>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400/80 bg-zinc-950/70 px-2 py-0.5 rounded-full">
+                          Solo tu puoi leggerlo
+                        </span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={privateNoteDraft}
+                        onChange={(e) => setPrivateNoteDraft(e.target.value)}
+                        placeholder="Scrivi qui appunti tecnici, fastidi fisici o cose da controllare nella prossima seduta..."
+                        className="w-full bg-zinc-950/90 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
+                      />
+                      {privateNoteDraft !== (activeClient.coachPrivateNote || '') && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={handleSavePrivateNote}
+                            className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-3.5 py-1.5 rounded-xl"
+                          >
+                            Salva Promemoria
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -2955,8 +3147,263 @@ export default function App() {
           </div>
         )}
 
+        {/* NUOVA SCHEDA BILANCIERE & PERCENTUALI */}
+        {coachTab === 'barbell' && (
+          <div className="space-y-4">
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-4">
+              <div>
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <Scale className="w-4 h-4 text-amber-400" /> Calcolatore Bilanciere & Percentuali
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Inserisci il peso di riferimento, tocca la percentuale e leggi subito quali dischi caricare per lato.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
+                  1. Peso del Bilanciere
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {[
+                    { kg: 20, label: '20 kg', sub: 'Olimpico' },
+                    { kg: 15, label: '15 kg', sub: 'Donna' },
+                    { kg: 10, label: '10 kg', sub: 'Tecnico' },
+                    { kg: 8, label: '8 kg', sub: 'EZ / Curvo' }
+                  ].map((b) => (
+                    <button
+                      key={b.kg}
+                      type="button"
+                      onClick={() => setBarWeight(b.kg)}
+                      className={`py-2 px-2 rounded-xl border text-center transition ${
+                        barWeight === b.kg
+                          ? 'bg-amber-400 text-zinc-950 border-amber-400 font-extrabold shadow'
+                          : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                      }`}
+                    >
+                      <span className="block text-xs font-extrabold">{b.label}</span>
+                      <span className={`block text-[9px] ${barWeight === b.kg ? 'text-zinc-900' : 'text-zinc-500'}`}>
+                        {b.sub}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
+                  2. Peso Riferimento / Massimale (kg)
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBaseLoadKg((prev) => Math.max(0, (Number(prev) || 0) - 2.5))}
+                    className="bg-zinc-950 border border-zinc-800 text-zinc-200 font-extrabold px-3.5 py-3 rounded-xl text-sm active:bg-zinc-800"
+                  >
+                    -2.5
+                  </button>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={baseLoadKg}
+                    onChange={(e) => setBaseLoadKg(e.target.value)}
+                    className="flex-1 text-center bg-zinc-950 border border-zinc-800 text-white text-xl font-extrabold rounded-xl py-2.5 focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBaseLoadKg((prev) => (Number(prev) || 0) + 2.5)}
+                    className="bg-zinc-950 border border-zinc-800 text-amber-400 font-extrabold px-3.5 py-3 rounded-xl text-sm active:bg-zinc-800"
+                  >
+                    +2.5
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
+                  3. Percentuale di Carico Rapida
+                </label>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[50, 60, 65, 70, 75, 80, 85, 90, 95, 100].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setSelectedPct(pct)}
+                      className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                        selectedPct === pct
+                          ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow'
+                          : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-amber-400/50'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/95 rounded-2xl border border-amber-500/30 p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-zinc-400">
+                    Carico Target ({selectedPct}% di {Number(baseLoadKg) || 0} kg)
+                  </p>
+                  <p className="text-3xl font-extrabold text-amber-400 mt-0.5">
+                    {targetCalculatedKg} <span className="text-base text-zinc-300 font-bold">kg totali</span>
+                  </p>
+                </div>
+                <div className="text-right bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-2xl">
+                  <p className="text-[10px] uppercase font-bold text-zinc-400">Per ogni lato</p>
+                  <p className="text-lg font-extrabold text-white">{barbellResult.perSideKg} kg</p>
+                </div>
+              </div>
+
+              {targetCalculatedKg < barWeight ? (
+                <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 p-3 rounded-xl text-center">
+                  Il peso calcolato ({targetCalculatedKg} kg) è inferiore al peso del bilanciere selezionato ({barWeight} kg).
+                </p>
+              ) : barbellResult.plates.length === 0 ? (
+                <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 p-3 rounded-xl text-center font-semibold">
+                  Usa solo il bilanciere scarico da {barWeight} kg (nessun disco da aggiungere).
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs font-bold text-zinc-300 text-center">
+                    Dischi da inserire su <span className="text-amber-400 underline">CIASCUN LATO</span>:
+                  </p>
+
+                  {/* Rappresentazione visiva dischi sul perno */}
+                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex items-center justify-center gap-1.5 overflow-x-auto min-h-[96px]">
+                    <div className="h-3 w-12 bg-zinc-600 rounded-l-md shrink-0 flex items-center justify-center">
+                      <span className="text-[8px] font-extrabold text-zinc-950">{barWeight}kg</span>
+                    </div>
+                    <div className="h-7 w-2 bg-zinc-400 rounded-sm shrink-0" />
+                    {barbellResult.plates.map((p, i) => (
+                      <div
+                        key={`${p}_${i}`}
+                        className={`px-2 rounded-md border font-extrabold text-xs flex items-center justify-center shrink-0 shadow ${getPlateBadgeStyle(p)}`}
+                      >
+                        {p}
+                      </div>
+                    ))}
+                    <div className="h-3 w-4 bg-zinc-600 rounded-r-md shrink-0" />
+                  </div>
+
+                  {/* Riepilogo testuale raggruppato */}
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {Object.entries(
+                      barbellResult.plates.reduce((acc, p) => {
+                        acc[p] = (acc[p] || 0) + 1;
+                        return acc;
+                      }, {})
+                    ).map(([plateKg, qty]) => (
+                      <span
+                        key={plateKg}
+                        className="bg-zinc-950 border border-zinc-800 text-xs font-bold text-white px-3 py-1.5 rounded-xl"
+                      >
+                        <strong className="text-amber-400">{qty}×</strong> disco da <strong>{plateKg} kg</strong>
+                      </span>
+                    ))}
+                  </div>
+
+                  {barbellResult.remainderKg > 0 && (
+                    <p className="text-[11px] text-amber-300/90 text-center">
+                      Carico reale con dischi standard: <strong>{barbellResult.actualTotalKg} kg</strong> (differenza {barbellResult.remainderKg} kg).
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {coachTab === 'settings' && (
           <div className="space-y-4">
+            {/* NUOVA SEZIONE FERIE & CHIUSURA STUDIO */}
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+              <div>
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <CalendarOff className="w-4 h-4 text-rose-400" /> Ferie & Chiusura Studio
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Blocca uno o più giorni (ponti, ferie, festività): le atlete non potranno prenotarsi nelle date selezionate.
+                </p>
+              </div>
+
+              <form onSubmit={handleAddHolidayRange} className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Dal giorno</label>
+                    <input
+                      type="date"
+                      required
+                      value={holidayForm.startDate}
+                      onChange={(e) =>
+                        setHolidayForm((prev) => ({
+                          ...prev,
+                          startDate: e.target.value,
+                          endDate: prev.endDate < e.target.value ? e.target.value : prev.endDate
+                        }))
+                      }
+                      className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Al giorno (incluso)</label>
+                    <input
+                      type="date"
+                      required
+                      min={holidayForm.startDate}
+                      value={holidayForm.endDate}
+                      onChange={(e) => setHolidayForm({ ...holidayForm, endDate: e.target.value })}
+                      className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Motivo (es. Ferie Estive, Festività...)"
+                    value={holidayForm.reason}
+                    onChange={(e) => setHolidayForm({ ...holidayForm, reason: e.target.value })}
+                    className="flex-1 bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-rose-400"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-rose-500 hover:bg-rose-400 text-white text-xs font-extrabold px-4 py-2 rounded-xl shrink-0"
+                  >
+                    Blocca Date
+                  </button>
+                </div>
+              </form>
+
+              {blockedDatesList.length > 0 && (
+                <div className="pt-2 border-t border-zinc-800 space-y-1.5">
+                  <p className="text-[11px] font-bold text-zinc-400">Giorni attualmente bloccati ({blockedDatesList.length}):</p>
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                    {blockedDatesList.map((b) => (
+                      <span
+                        key={b.date}
+                        className="inline-flex items-center gap-1.5 bg-rose-500/15 border border-rose-500/30 text-rose-200 text-[11px] font-semibold px-2.5 py-1 rounded-lg"
+                      >
+                        {formatDateIt(b.date)} ({b.reason})
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBlockedDate(b.date)}
+                          className="text-rose-400 hover:text-white font-extrabold ml-0.5"
+                          title="Rimuovi blocco"
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
               <h2 className="font-bold text-sm text-white mb-1">Capienza per Fascia Oraria</h2>
               <p className="text-xs text-zinc-400 mb-3">
@@ -3057,7 +3504,7 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-2 py-2.5 flex justify-around items-center z-40">
+      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-1 py-2.5 flex justify-around items-center z-40">
         <button
           onClick={() => setCoachTab('agenda')}
           className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
@@ -3093,6 +3540,15 @@ export default function App() {
         >
           <Activity className="w-5 h-5" />
           Dashboard
+        </button>
+        <button
+          onClick={() => setCoachTab('barbell')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'barbell' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Scale className="w-5 h-5" />
+          Bilanciere
         </button>
         <button
           onClick={() => setCoachTab('settings')}

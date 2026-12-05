@@ -48,7 +48,11 @@ import {
   LogIn,
   StickyNote,
   CalendarOff,
-  Scale
+  Scale,
+  Gift,
+  Cake,
+  Megaphone,
+  Columns
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -102,7 +106,47 @@ const getHoursUntilAppointment = (dateStr, timeStr) => {
   return (target.getTime() - Date.now()) / (1000 * 60 * 60);
 };
 
-// Espande un intervallo di date (inizio -> fine) in array di stringhe YYYY-MM-DD
+const getClientReferralCode = (client) => {
+  if (!client || !client.name) return 'STUDIO-BRL';
+  const cleanFirst = client.name
+    .trim()
+    .split(/\s+/)[0]
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase();
+  return `${cleanFirst || 'ATLETA'}-BRL`;
+};
+
+const getUpcomingBirthdayInfo = (birthDateStr) => {
+  if (!birthDateStr || !birthDateStr.includes('-')) return null;
+  const parts = birthDateStr.split('-');
+  if (parts.length < 3) return null;
+  const birthYear = Number(parts[0]);
+  const bMonth = Number(parts[1]);
+  const bDay = Number(parts[2]);
+  if (!bMonth || !bDay) return null;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let nextBday = new Date(today.getFullYear(), bMonth - 1, bDay);
+  nextBday.setHours(0, 0, 0, 0);
+
+  if (nextBday < today) {
+    nextBday = new Date(today.getFullYear() + 1, bMonth - 1, bDay);
+    nextBday.setHours(0, 0, 0, 0);
+  }
+
+  const diffDays = Math.round((nextBday.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  const turningAge = birthYear > 1920 ? nextBday.getFullYear() - birthYear : null;
+
+  return {
+    daysLeft: diffDays,
+    isToday: diffDays === 0,
+    turningAge,
+    formattedDayMonth: `${String(bDay).padStart(2, '0')}/${String(bMonth).padStart(2, '0')}`
+  };
+};
+
 const expandDateRange = (startStr, endStr) => {
   if (!startStr) return [];
   const end = endStr && endStr >= startStr ? endStr : startStr;
@@ -118,7 +162,6 @@ const expandDateRange = (startStr, endStr) => {
   return result;
 };
 
-// Calcola i dischi per lato sul bilanciere
 const calculateBarbellPlates = (targetTotalKg, barWeightKg) => {
   const total = Math.max(0, Number(targetTotalKg) || 0);
   const bar = Math.max(0, Number(barWeightKg) || 0);
@@ -216,7 +259,8 @@ const normalizeSetReps = (ex) => {
   return Array.from({ length: count }, (_, i) => (existing[i] !== undefined ? existing[i] : ''));
 };
 
-const compressImageFile = (file, maxWidth = 520, quality = 0.62) =>
+// Compressione ottimizzata (400px, qualità 0.54) per consentire molti check foto nel tempo
+const compressImageFile = (file, maxWidth = 400, quality = 0.54) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -245,6 +289,9 @@ const SEED_CLIENTS = [
     goal: 'Ipertrofia Glutei & Tonificazione',
     notes: 'Focus su connessione mente-muscolo nello squat',
     coachPrivateNote: 'Controllare retroversione bacino in chiusura Hip Thrust.',
+    birthDate: '',
+    referralsCount: 0,
+    referralBonusSessions: 0,
     billing: {
       lessonsCount: 8,
       lessonsUsed: 0,
@@ -348,7 +395,8 @@ export default function App() {
     coachPassword: 'coach123',
     maxAthletesPerSlot: 2,
     videoLibrary: [],
-    blockedDates: [], // Array di { date: 'YYYY-MM-DD', reason: 'Ferie' }
+    blockedDates: [],
+    studioAnnouncement: '',
     availableSlots: {
       1: ['09:00', '10:00', '11:00', '16:00', '17:00', '18:00', '19:00'],
       2: ['09:00', '10:00', '15:00', '16:00', '17:00', '18:00'],
@@ -375,7 +423,7 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const [showNewClientModal, setShowNewClientModal] = useState(false);
-  const [newClientForm, setNewClientForm] = useState({ name: '', password: '', goal: '', notes: '' });
+  const [newClientForm, setNewClientForm] = useState({ name: '', password: '', goal: '', notes: '', referredByClientId: '' });
   const [showNewApptModal, setShowNewApptModal] = useState(false);
   const [newApptForm, setNewApptForm] = useState({ clientId: '', date: getTodayStr(0), time: '10:00', workoutDay: '' });
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(null);
@@ -419,6 +467,10 @@ export default function App() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [lightboxImg, setLightboxImg] = useState(null);
 
+  // Confronto fotografico multiplo (3-4 check affiancati)
+  const [photoCompareMode, setPhotoCompareMode] = useState(true);
+  const [photoCompareAngle, setPhotoCompareAngle] = useState('photoFront');
+
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
   const [isAppInstalled, setIsAppInstalled] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -437,8 +489,12 @@ export default function App() {
   const [videoSearch, setVideoSearch] = useState('');
   const [dashFilter, setDashFilter] = useState('ALL');
 
-  // Stati per Promemoria Privato Coach
+  // Stati per Promemoria Privato Coach & Compleanno Riservato
   const [privateNoteDraft, setPrivateNoteDraft] = useState('');
+  const [birthDateDraft, setBirthDateDraft] = useState('');
+
+  // Bacheca Comunicazioni a comparsa
+  const [announcementDraft, setAnnouncementDraft] = useState('');
 
   // Stati per Gestione Ferie / Chiusure
   const [holidayForm, setHolidayForm] = useState({
@@ -451,6 +507,9 @@ export default function App() {
   const [barWeight, setBarWeight] = useState(20);
   const [baseLoadKg, setBaseLoadKg] = useState(80);
   const [selectedPct, setSelectedPct] = useState(100);
+
+  // Mese selezionato per Riepilogo Wrapped Atleta
+  const [wrappedMonth, setWrappedMonth] = useState(() => getTodayStr(0).slice(0, 7));
 
   const showToast = (msg) => {
     setToast(msg);
@@ -540,7 +599,10 @@ export default function App() {
         setHistory(localHist || []);
         setActivityLogs(localLogs || []);
       }
-      if (localSettings) setCoachSettings((prev) => ({ ...prev, ...localSettings }));
+      if (localSettings) {
+        setCoachSettings((prev) => ({ ...prev, ...localSettings }));
+        setAnnouncementDraft(localSettings.studioAnnouncement || '');
+      }
       return;
     }
 
@@ -573,7 +635,9 @@ export default function App() {
 
     const unsubSettings = onSnapshot(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), async (snap) => {
       if (snap.exists()) {
-        setCoachSettings((prev) => ({ ...prev, ...snap.data() }));
+        const data = snap.data();
+        setCoachSettings((prev) => ({ ...prev, ...data }));
+        setAnnouncementDraft(data.studioAnnouncement || '');
       } else {
         await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), coachSettings);
       }
@@ -594,10 +658,10 @@ export default function App() {
     }
   }, [clients]);
 
-  // Sincronizza il campo promemoria privato quando cambi atleta selezionata
   useEffect(() => {
     const found = clients.find((c) => c.id === activeClientId);
     setPrivateNoteDraft(found?.coachPrivateNote || '');
+    setBirthDateDraft(found?.birthDate || '');
   }, [activeClientId, clients]);
 
   const saveClientData = async (updatedClient) => {
@@ -689,6 +753,27 @@ export default function App() {
       }
     });
     showToast(`Rinnovato al ${formatDateIt(nextDue)} (0/${current.lessonsCount} lezioni)!`);
+  };
+
+  const handleValidateReferralBonus = async (clientObj) => {
+    const current = clientObj.billing || {
+      lessonsCount: 8,
+      lessonsUsed: 0,
+      amount: 160,
+      dueDate: getTodayStr(30),
+      paid: false
+    };
+    const nextLessonsTotal = (Number(current.lessonsCount) || 0) + 1;
+    const nextReferrals = (Number(clientObj.referralsCount) || 0) + 1;
+    const nextBonus = (Number(clientObj.referralBonusSessions) || 0) + 1;
+
+    await saveClientData({
+      ...clientObj,
+      referralsCount: nextReferrals,
+      referralBonusSessions: nextBonus,
+      billing: { ...current, lessonsCount: nextLessonsTotal }
+    });
+    showToast(`Invito convalidato! +1 seduta omaggio accreditata a ${clientObj.name}.`);
   };
 
   const copyBillingReminder = (clientObj) => {
@@ -1059,9 +1144,10 @@ export default function App() {
       </div>
     );
   }
-  const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
+ const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
   const blockedDatesList = coachSettings.blockedDates || [];
   const getBlockedInfo = (dateStr) => blockedDatesList.find((b) => b.date === dateStr) || null;
+  const activeAnnouncement = (coachSettings.studioAnnouncement || '').trim();
 
   if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
@@ -1080,6 +1166,10 @@ export default function App() {
     const lessonsUsed = Number(billing?.lessonsUsed) || 0;
     const lessonsRemaining = Math.max(0, lessonsTotal - lessonsUsed);
 
+    const myBirthdayInfo = getUpcomingBirthdayInfo(me.birthDate);
+    const isMyBirthdayToday = Boolean(myBirthdayInfo && myBirthdayInfo.isToday);
+    const myReferralCode = getClientReferralCode(me);
+
     const prs = {};
     const historyByExercise = {};
     [...myHistory]
@@ -1093,6 +1183,63 @@ export default function App() {
         }
         historyByExercise[h.exerciseName].push(h);
       });
+
+    // Calcoli per Riepilogo Mensile ("Wrapped")
+    const [wYear, wMon] = wrappedMonth.split('-').map(Number);
+    const wrappedMonthLabel = new Date(wYear, wMon - 1, 1).toLocaleDateString('it-IT', {
+      month: 'long',
+      year: 'numeric'
+    });
+    const shiftWrappedMonth = (delta) => {
+      const d = new Date(wYear, wMon - 1 + delta, 1);
+      setWrappedMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    };
+
+    const monthApptsCount = myAppointments.filter((a) => a.date && a.date.startsWith(wrappedMonth)).length;
+    const monthHistoryEntries = myHistory.filter((h) => h.date && h.date.startsWith(wrappedMonth));
+    const uniqueWorkoutDaysInHistory = new Set(monthHistoryEntries.map((h) => h.date)).size;
+    const wrappedSessionsCount = Math.max(monthApptsCount, uniqueWorkoutDaysInHistory);
+
+    let wrappedTotalVolumeKg = 0;
+    monthHistoryEntries.forEach((entry) => {
+      const w = Number(entry.weight) || 0;
+      if (w <= 0) return;
+      const repsParts = String(entry.reps || '')
+        .split('-')
+        .map((n) => parseInt(n.replace(/\D/g, ''), 10))
+        .filter((n) => !isNaN(n) && n > 0);
+      const totalReps = repsParts.length > 0 ? repsParts.reduce((a, b) => a + b, 0) : 36;
+      wrappedTotalVolumeKg += w * totalReps;
+    });
+    wrappedTotalVolumeKg = Math.round(wrappedTotalVolumeKg);
+
+    let bestProgressEx = null;
+    Object.entries(historyByExercise).forEach(([exName, entries]) => {
+      const inMonth = entries.filter((e) => e.date && e.date.startsWith(wrappedMonth));
+      if (inMonth.length === 0) return;
+      const maxInMonth = Math.max(...inMonth.map((e) => Number(e.weight) || 0));
+      const beforeMonth = entries.filter((e) => e.date && e.date < `${wrappedMonth}-01`);
+      const baseline =
+        beforeMonth.length > 0
+          ? Math.max(...beforeMonth.map((e) => Number(e.weight) || 0))
+          : Math.min(...inMonth.map((e) => Number(e.weight) || 0));
+      const gain = Math.round((maxInMonth - baseline) * 10) / 10;
+      if (!bestProgressEx || gain > bestProgressEx.gain || (gain === bestProgressEx.gain && maxInMonth > bestProgressEx.topWeight)) {
+        bestProgressEx = { name: exName, topWeight: maxInMonth, gain };
+      }
+    });
+
+    const handleShareReferralWhatsApp = () => {
+      const appUrl = window.location.origin;
+      const msg = `Ciao! Mi sto allenando in Body Room Lab e ho un invito riservato per te: usando il mio codice *${myReferralCode}* hai diritto al *1° Check gratuito con colloquio conoscitivo e anamnesi* in studio per valutare insieme i tuoi obiettivi (e io riceverò 1 seduta in omaggio!).\n\nScopri lo studio qui: ${appUrl}`;
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    };
+
+    const handleCopyReferralCode = () => {
+      navigator.clipboard?.writeText(myReferralCode);
+      showToast(`Codice ${myReferralCode} copiato!`);
+    };
 
     const next7Days = Array.from({ length: 7 }, (_, i) => getTodayStr(i));
     const dayOfWeek = new Date(selectedDate + 'T12:00:00').getDay();
@@ -1140,6 +1287,8 @@ export default function App() {
       }
       showToast('Allenamento e colpi registrati nei tuoi progressi!');
     };
+
+    const checksChronological = [...myChecks].slice(0, 4).reverse();
 
     return (
       <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 pb-24">
@@ -1201,6 +1350,40 @@ export default function App() {
         </header>
 
         <main className="max-w-lg mx-auto px-4 pt-5 space-y-5">
+          {/* BANNER AUGURI DI COMPLEANNO (SOLO NEL GIORNO ESATTO) */}
+          {isMyBirthdayToday && (
+            <div className="bg-gradient-to-r from-amber-500/25 via-amber-400/15 to-zinc-900 border border-amber-400/50 rounded-2xl p-4 shadow-xl flex items-center gap-3.5">
+              <div className="p-2.5 rounded-2xl bg-amber-400 text-zinc-950 shrink-0">
+                <Cake className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  Auguri da Body Room Lab!
+                </p>
+                <p className="text-sm font-bold text-white mt-0.5">
+                  Buon Compleanno {me.name.split(' ')[0]}! Ti auguriamo una giornata splendida e piena di energia ✨
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* BACHECA COMUNICAZIONI STUDIO (A COMPARSA: VISIBILE SOLO SE IL COACH SCRIVE UN AVVISO) */}
+          {activeAnnouncement && (
+            <div className="bg-zinc-900/95 border border-amber-500/45 rounded-2xl p-4 shadow-lg flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+                <Megaphone className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                  Comunicazione Studio
+                </p>
+                <p className="text-xs text-zinc-100 leading-relaxed mt-0.5 whitespace-pre-line">
+                  {activeAnnouncement}
+                </p>
+              </div>
+            </div>
+          )}
+
           {billing && (billing.amount > 0 || lessonsTotal > 0) && (
             <div className="rounded-2xl bg-zinc-900/90 border border-zinc-800 p-4 shadow-lg space-y-2.5">
               <div className="flex items-center justify-between gap-3">
@@ -1519,10 +1702,88 @@ export default function App() {
           {clientTab === 'progress' && (
             <div className="space-y-4">
               {myChecks.length > 0 && (
-                <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-                  <h2 className="font-bold text-sm text-white flex items-center gap-2">
-                    <Camera className="w-4 h-4 text-amber-400" /> I tuoi Check Foto & Misure
-                  </h2>
+                <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                      <Camera className="w-4 h-4 text-amber-400" /> I tuoi Check Foto ({myChecks.length})
+                    </h2>
+                    {myChecks.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoCompareMode(!photoCompareMode)}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
+                          photoCompareMode
+                            ? 'bg-amber-400 text-zinc-950 border-amber-400'
+                            : 'bg-zinc-950 text-amber-300 border-zinc-800'
+                        }`}
+                      >
+                        <Columns className="w-3.5 h-3.5" />
+                        {photoCompareMode ? 'Confronto Attivo' : 'Confronta Date'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* VISTA CONFRONTO MULTIPLO (FINO A 4 CHECK AFFIANCATI) */}
+                  {photoCompareMode && myChecks.length >= 2 && (
+                    <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-amber-400">
+                          Evoluzione affiancata ({checksChronological.length} check):
+                        </span>
+                        <div className="flex gap-1">
+                          {[
+                            { id: 'photoFront', label: 'Fronte' },
+                            { id: 'photoSide', label: 'Profilo' },
+                            { id: 'photoBack', label: 'Retro' }
+                          ].map((ang) => (
+                            <button
+                              key={ang.id}
+                              type="button"
+                              onClick={() => setPhotoCompareAngle(ang.id)}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                photoCompareAngle === ang.id
+                                  ? 'bg-amber-400 text-zinc-950'
+                                  : 'bg-zinc-900 text-zinc-400'
+                              }`}
+                            >
+                              {ang.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={`grid gap-2 ${checksChronological.length >= 3 ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2'}`}>
+                        {checksChronological.map((chk) => {
+                          const imgSrc = chk[photoCompareAngle] || chk.photoFront || chk.photoSide || chk.photoBack;
+                          return (
+                            <div key={chk.id} className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden flex flex-col">
+                              <div className="px-2 py-1 bg-zinc-950 border-b border-zinc-800 text-center">
+                                <p className="text-[10px] font-extrabold text-white">{formatDateIt(chk.date).slice(0, 5)}</p>
+                                {chk.weightKg && <p className="text-[9px] text-amber-400 font-bold">{chk.weightKg} kg</p>}
+                              </div>
+                              {imgSrc ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={chk.date}
+                                  onClick={() => setLightboxImg(imgSrc)}
+                                  className="w-full h-36 object-cover cursor-pointer"
+                                />
+                              ) : (
+                                <div className="w-full h-36 flex items-center justify-center text-[10px] text-zinc-600">
+                                  Nessuna foto
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] text-zinc-500 text-center">
+                        Tocca qualsiasi foto per ingrandirla a schermo intero.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* ELENCO DETTAGLIATO DI TUTTI I CHECK PASSATI */}
                   <div className="space-y-3">
                     {myChecks.map((chk) => (
                       <div key={chk.id} className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
@@ -1550,7 +1811,7 @@ export default function App() {
                                   src={chk.photoFront}
                                   alt="Frontale"
                                   onClick={() => setLightboxImg(chk.photoFront)}
-                                  className="w-full h-36 object-cover rounded-xl border border-zinc-800 cursor-pointer"
+                                  className="w-full h-32 object-cover rounded-xl border border-zinc-800 cursor-pointer"
                                 />
                                 <p className="text-[10px] text-center font-semibold text-zinc-400">Frontale</p>
                               </div>
@@ -1561,7 +1822,7 @@ export default function App() {
                                   src={chk.photoSide}
                                   alt="Profilo"
                                   onClick={() => setLightboxImg(chk.photoSide)}
-                                  className="w-full h-36 object-cover rounded-xl border border-zinc-800 cursor-pointer"
+                                  className="w-full h-32 object-cover rounded-xl border border-zinc-800 cursor-pointer"
                                 />
                                 <p className="text-[10px] text-center font-semibold text-zinc-400">Profilo</p>
                               </div>
@@ -1572,7 +1833,7 @@ export default function App() {
                                   src={chk.photoBack}
                                   alt="Posteriore"
                                   onClick={() => setLightboxImg(chk.photoBack)}
-                                  className="w-full h-36 object-cover rounded-xl border border-zinc-800 cursor-pointer"
+                                  className="w-full h-32 object-cover rounded-xl border border-zinc-800 cursor-pointer"
                                 />
                                 <p className="text-[10px] text-center font-semibold text-zinc-400">Posteriore</p>
                               </div>
@@ -1638,9 +1899,150 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {/* NUOVA 4ª SCHEDA ATLETA: BONUS & RIEPILOGO MENSILE */}
+          {clientTab === 'bonus' && (
+            <div className="space-y-5">
+              {/* RIEPILOGO MENSILE STILE SPOTIFY WRAPPED */}
+              <div className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950/35 rounded-3xl border border-amber-500/40 p-5 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-400">
+                      Body Room Lab Wrapped
+                    </p>
+                    <h2 className="text-lg font-extrabold text-white mt-0.5">Il tuo Riepilogo del Mese</h2>
+                  </div>
+                  <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2 py-1">
+                    <button onClick={() => shiftWrappedMonth(-1)} className="p-1 text-zinc-400 hover:text-white">
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-[11px] font-extrabold text-amber-300 capitalize px-1">
+                      {wrappedMonthLabel}
+                    </span>
+                    <button onClick={() => shiftWrappedMonth(1)} className="p-1 text-zinc-400 hover:text-white">
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-3.5">
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Costanza in Sala</p>
+                    <p className="text-2xl font-extrabold text-amber-400 mt-1">{wrappedSessionsCount}</p>
+                    <p className="text-[11px] text-zinc-300 mt-0.5">
+                      {wrappedSessionsCount === 1 ? 'seduta completata' : 'sedute completate'}
+                    </p>
+                  </div>
+
+                  <div className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-3.5">
+                    <p className="text-[10px] font-bold uppercase text-zinc-400">Tonnellaggio Sollevato</p>
+                    <p className="text-2xl font-extrabold text-white mt-1">
+                      {wrappedTotalVolumeKg.toLocaleString('it-IT')} <span className="text-xs text-amber-400">kg</span>
+                    </p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      {wrappedTotalVolumeKg > 0
+                        ? `≈ ${Math.max(1, Math.round(wrappedTotalVolumeKg / 1200))} auto sollevate!`
+                        : 'Registra i tuoi allenamenti'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-zinc-950/90 border border-zinc-800 rounded-2xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-amber-400">Esercizio Top del Mese</p>
+                  {bestProgressEx ? (
+                    <div className="flex items-center justify-between mt-1">
+                      <div>
+                        <p className="text-sm font-extrabold text-white">{bestProgressEx.name}</p>
+                        <p className="text-[11px] text-zinc-400">
+                          {bestProgressEx.gain > 0
+                            ? `Incremento di +${bestProgressEx.gain} kg nel periodo`
+                            : 'Carico consolidato con successo'}
+                        </p>
+                      </div>
+                      <span className="bg-amber-400 text-zinc-950 text-xs font-extrabold px-3 py-1.5 rounded-xl">
+                        {bestProgressEx.topWeight} kg
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-zinc-400 mt-1">
+                      Completa le sedute con "Ho Finito" per sbloccare le statistiche mensili.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* PROGRAMMA PORTA UN'AMICA / UN AMICO */}
+              <div className="bg-zinc-900/95 rounded-3xl border border-zinc-800 p-5 shadow-xl space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
+                    <Gift className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-white">Porta un'Amica o un Amico</h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Condividi il tuo percorso in Body Room Lab: un vantaggio esclusivo per entrambi.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3.5 space-y-1">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                      Per Te (che inviti)
+                    </span>
+                    <p className="text-sm font-extrabold text-white">1 Seduta in Omaggio</p>
+                    <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      Accreditata direttamente sul tuo pacchetto appena la persona inizia il percorso.
+                    </p>
+                  </div>
+
+                  <div className="bg-zinc-950 border border-emerald-500/30 rounded-2xl p-3.5 space-y-1">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                      Per chi viene la 1ª volta
+                    </span>
+                    <p className="text-sm font-extrabold text-white">1° Check Completo</p>
+                    <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      Colloquio conoscitivo in studio, anamnesi iniziale e valutazione degli obiettivi.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] uppercase font-bold text-zinc-500">Il tuo Codice Invito</p>
+                    <p className="text-base font-extrabold tracking-wider text-amber-400">{myReferralCode}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyReferralCode}
+                    className="bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-amber-400" /> Copia Codice
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleShareReferralWhatsApp}
+                  className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-extrabold text-xs py-3.5 rounded-xl shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition"
+                >
+                  <Share className="w-4 h-4" /> Invita un'Amica su WhatsApp
+                </button>
+
+                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>
+                    Persone portate in studio: <strong className="text-white">{Number(me.referralsCount) || 0}</strong>
+                  </span>
+                  <span>
+                    Sedute omaggio ricevute: <strong className="text-amber-400">{Number(me.referralBonusSessions) || 0}</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         </main>
 
-        <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-6 py-2.5 flex justify-around items-center z-40">
+        <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-4 py-2.5 flex justify-around items-center z-40">
           <button
             onClick={() => setClientTab('workout')}
             className={`flex flex-col items-center gap-1 text-xs font-semibold ${
@@ -1668,6 +2070,15 @@ export default function App() {
             <TrendingUp className="w-5 h-5" />
             Progressi
           </button>
+          <button
+            onClick={() => setClientTab('bonus')}
+            className={`flex flex-col items-center gap-1 text-xs font-semibold ${
+              clientTab === 'bonus' ? 'text-amber-400' : 'text-zinc-500'
+            }`}
+          >
+            <Gift className="w-5 h-5" />
+            Bonus
+          </button>
         </nav>
       </div>
     );
@@ -1690,6 +2101,15 @@ export default function App() {
     const d = new Date(calYear, calMon - 1 + delta, 1);
     setCalendarMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
+
+  // Compleanni in arrivo entro 3 giorni per la Dashboard Coach
+  const upcomingBirthdays = clients
+    .map((c) => {
+      const info = getUpcomingBirthdayInfo(c.birthDate);
+      return info && info.daysLeft <= 3 ? { client: c, ...info } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
 
   // STATISTICHE LIVE PER LA DASHBOARD COACH
   const activeValidAppointments = appointments.filter(
@@ -1756,10 +2176,26 @@ export default function App() {
   );
   const clientsToCollect = clients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
 
-  const handleSavePrivateNote = async () => {
+  const handleSavePrivateCoachDetails = async () => {
     if (!activeClient) return;
-    await saveClientData({ ...activeClient, coachPrivateNote: privateNoteDraft.trim() });
-    showToast('Promemoria privato salvato!');
+    await saveClientData({
+      ...activeClient,
+      coachPrivateNote: privateNoteDraft.trim(),
+      birthDate: birthDateDraft
+    });
+    showToast('Promemoria privato e compleanno salvati!');
+  };
+
+  const handleSaveStudioAnnouncement = async (e) => {
+    e.preventDefault();
+    await saveSettings({ ...coachSettings, studioAnnouncement: announcementDraft.trim() });
+    showToast(announcementDraft.trim() ? 'Comunicazione pubblicata alle atlete!' : 'Comunicazione rimossa.');
+  };
+
+  const handleClearStudioAnnouncement = async () => {
+    setAnnouncementDraft('');
+    await saveSettings({ ...coachSettings, studioAnnouncement: '' });
+    showToast('Bacheca svuotata: ora non occupa spazio alle atlete.');
   };
 
   const handleAddHolidayRange = async (e) => {
@@ -1928,6 +2364,9 @@ export default function App() {
       goal: newClientForm.goal.trim() || 'Tonificazione & Forza',
       notes: newClientForm.notes.trim(),
       coachPrivateNote: '',
+      birthDate: '',
+      referralsCount: 0,
+      referralBonusSessions: 0,
       billing: {
         lessonsCount: 8,
         lessonsUsed: 0,
@@ -1947,17 +2386,41 @@ export default function App() {
         }
       ]
     };
+
     if (!isFirebaseConfigured) {
-      const next = [...clients, created];
+      let next = [...clients, created];
+      if (newClientForm.referredByClientId) {
+        next = next.map((c) => {
+          if (c.id !== newClientForm.referredByClientId) return c;
+          const curB = c.billing || { lessonsCount: 8, lessonsUsed: 0, amount: 160, dueDate: getTodayStr(30), paid: false };
+          return {
+            ...c,
+            referralsCount: (Number(c.referralsCount) || 0) + 1,
+            referralBonusSessions: (Number(c.referralBonusSessions) || 0) + 1,
+            billing: { ...curB, lessonsCount: (Number(curB.lessonsCount) || 0) + 1 }
+          };
+        });
+      }
       setClients(next);
       localStorage.setItem('fc_clients', JSON.stringify(next));
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', id), created);
+      if (newClientForm.referredByClientId) {
+        const refClient = clients.find((c) => c.id === newClientForm.referredByClientId);
+        if (refClient) {
+          await handleValidateReferralBonus(refClient);
+        }
+      }
     }
+
     setActiveClientId(id);
-    setNewClientForm({ name: '', password: '', goal: '', notes: '' });
+    setNewClientForm({ name: '', password: '', goal: '', notes: '', referredByClientId: '' });
     setShowNewClientModal(false);
-    showToast('Nuova atleta aggiunta!');
+    showToast(
+      newClientForm.referredByClientId
+        ? 'Atleta aggiunta + 1 seduta omaggio accreditata a chi l’ha invitata!'
+        : 'Nuova atleta aggiunta!'
+    );
   };
 
   const handleCreateAppointment = async (e) => {
@@ -2039,6 +2502,10 @@ export default function App() {
       }
     });
   };
+
+  const activeClientChecksChronological = activeClient
+    ? [...(activeClient.checkIns || [])].slice(0, 4).reverse()
+    : [];
 
   return (
     <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 pb-24">
@@ -2403,7 +2870,8 @@ export default function App() {
                         <h2 className="font-bold text-base text-white">{activeClient.name}</h2>
                         <p className="text-xs text-zinc-400">{activeClient.goal}</p>
                         <p className="text-[11px] text-amber-400 mt-0.5">
-                          Password App: <strong>{activeClient.password}</strong>
+                          Password App: <strong>{activeClient.password}</strong> • Codice Invito:{' '}
+                          <strong>{getClientReferralCode(activeClient)}</strong>
                         </p>
                       </div>
                     </div>
@@ -2426,34 +2894,70 @@ export default function App() {
                   </div>
 
                   <div className="p-4 space-y-3">
-                    {/* NUOVO RIQUADRO PROMEMORIA PRIVATO COACH */}
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-2">
+                    {/* PROMEMORIA PRIVATO COACH + COMPLEANNO RISERVATO */}
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
-                          <StickyNote className="w-4 h-4 text-amber-400" /> Promemoria Privato Coach
+                          <StickyNote className="w-4 h-4 text-amber-400" /> Promemoria & Dati Riservati Coach
                         </span>
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400/80 bg-zinc-950/70 px-2 py-0.5 rounded-full">
-                          Solo tu puoi leggerlo
+                          Invisibile all’atleta
                         </span>
                       </div>
+
                       <textarea
                         rows={2}
                         value={privateNoteDraft}
                         onChange={(e) => setPrivateNoteDraft(e.target.value)}
-                        placeholder="Scrivi qui appunti tecnici, fastidi fisici o cose da controllare nella prossima seduta..."
+                        placeholder="Appunti tecnici, fastidi fisici o cose da controllare nella prossima seduta..."
                         className="w-full bg-zinc-950/90 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
                       />
-                      {privateNoteDraft !== (activeClient.coachPrivateNote || '') && (
-                        <div className="flex justify-end">
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <div className="flex items-center gap-2">
+                          <Cake className="w-4 h-4 text-amber-400 shrink-0" />
+                          <span className="text-[11px] font-semibold text-zinc-300">Compleanno:</span>
+                          <input
+                            type="date"
+                            value={birthDateDraft}
+                            onChange={(e) => setBirthDateDraft(e.target.value)}
+                            className="bg-zinc-950 border border-zinc-800 text-white rounded-lg px-2.5 py-1 text-xs"
+                          />
+                        </div>
+
+                        {(privateNoteDraft !== (activeClient.coachPrivateNote || '') ||
+                          birthDateDraft !== (activeClient.birthDate || '')) && (
                           <button
                             type="button"
-                            onClick={handleSavePrivateNote}
+                            onClick={handleSavePrivateCoachDetails}
                             className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-3.5 py-1.5 rounded-xl"
                           >
-                            Salva Promemoria
+                            Salva Dati Coach
                           </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* PROGRAMMA PORTA UN'AMICA - CONVALIDA COACH */}
+                    <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <Gift className="w-4 h-4 text-amber-400 shrink-0" />
+                        <div>
+                          <p className="text-xs font-bold text-white">
+                            Porta un'Amica ({Number(activeClient.referralsCount) || 0} inviti)
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            Sedute omaggio accreditate: <strong className="text-amber-400">{Number(activeClient.referralBonusSessions) || 0}</strong>
+                          </p>
                         </div>
-                      )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleValidateReferralBonus(activeClient)}
+                        className="text-xs font-extrabold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-xl"
+                      >
+                        +1 Invito Convalidato
+                      </button>
                     </div>
 
                     <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 space-y-2.5">
@@ -2586,9 +3090,82 @@ export default function App() {
 
                 {(activeClient.checkIns || []).length > 0 && (
                   <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-                    <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
-                      <Ruler className="w-4 h-4" /> Check Foto & Misure Salvati ({activeClient.checkIns.length})
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
+                        <Ruler className="w-4 h-4" /> Check Foto & Misure Salvati ({activeClient.checkIns.length})
+                      </h3>
+                      {activeClient.checkIns.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoCompareMode(!photoCompareMode)}
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
+                            photoCompareMode
+                              ? 'bg-amber-400 text-zinc-950 border-amber-400'
+                              : 'bg-zinc-950 text-amber-300 border-zinc-800'
+                          }`}
+                        >
+                          <Columns className="w-3.5 h-3.5" />
+                          {photoCompareMode ? 'Confronto Multiplo Attivo' : 'Confronta Date'}
+                        </button>
+                      )}
+                    </div>
+
+                    {photoCompareMode && activeClient.checkIns.length >= 2 && (
+                      <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-amber-400">
+                            Confronto fino a {activeClientChecksChronological.length} check:
+                          </span>
+                          <div className="flex gap-1">
+                            {[
+                              { id: 'photoFront', label: 'Fronte' },
+                              { id: 'photoSide', label: 'Profilo' },
+                              { id: 'photoBack', label: 'Retro' }
+                            ].map((ang) => (
+                              <button
+                                key={ang.id}
+                                type="button"
+                                onClick={() => setPhotoCompareAngle(ang.id)}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  photoCompareAngle === ang.id
+                                    ? 'bg-amber-400 text-zinc-950'
+                                    : 'bg-zinc-900 text-zinc-400'
+                                }`}
+                              >
+                                {ang.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className={`grid gap-2 ${activeClientChecksChronological.length >= 3 ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2'}`}>
+                          {activeClientChecksChronological.map((chk) => {
+                            const imgSrc = chk[photoCompareAngle] || chk.photoFront || chk.photoSide || chk.photoBack;
+                            return (
+                              <div key={chk.id} className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
+                                <div className="px-2 py-1 bg-zinc-950 border-b border-zinc-800 text-center">
+                                  <p className="text-[10px] font-extrabold text-white">{formatDateIt(chk.date).slice(0, 5)}</p>
+                                  {chk.weightKg && <p className="text-[9px] text-amber-400 font-bold">{chk.weightKg} kg</p>}
+                                </div>
+                                {imgSrc ? (
+                                  <img
+                                    src={imgSrc}
+                                    alt={chk.date}
+                                    onClick={() => setLightboxImg(imgSrc)}
+                                    className="w-full h-32 object-cover cursor-pointer"
+                                  />
+                                ) : (
+                                  <div className="w-full h-32 flex items-center justify-center text-[10px] text-zinc-600">
+                                    Nessuna foto
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="space-y-2.5">
                       {activeClient.checkIns.map((chk) => (
                         <div key={chk.id} className="bg-zinc-950 rounded-xl p-3 border border-zinc-800 space-y-2">
@@ -2964,6 +3541,31 @@ export default function App() {
 
         {coachTab === 'dashboard' && (
           <div className="space-y-4">
+            {/* AVVISO COMPLEANNI IN ARRIVO ENTRO 3 GIORNI */}
+            {upcomingBirthdays.length > 0 && (
+              <div className="bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-zinc-900 border border-amber-400/45 rounded-2xl p-4 shadow-lg space-y-2">
+                <div className="flex items-center gap-2">
+                  <Cake className="w-4 h-4 text-amber-400" />
+                  <h2 className="text-xs font-extrabold uppercase text-amber-300">
+                    Compleanni in Arrivo
+                  </h2>
+                </div>
+                <div className="space-y-1.5">
+                  {upcomingBirthdays.map((b) => (
+                    <div key={b.client.id} className="flex items-center justify-between bg-zinc-950/80 border border-zinc-800 px-3 py-2 rounded-xl text-xs">
+                      <span className="font-bold text-white">
+                        {b.client.name}{' '}
+                        {b.turningAge ? <span className="text-zinc-400 font-normal">({b.turningAge} anni)</span> : ''}
+                      </span>
+                      <span className="font-extrabold text-amber-400">
+                        {b.isToday ? 'OGGI! 🎂' : b.daysLeft === 1 ? 'Domani' : `Tra ${b.daysLeft} giorni (${b.formattedDayMonth})`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2.5">
               <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
                 <p className="text-[10px] font-bold uppercase text-zinc-400">Accessi App</p>
@@ -3147,7 +3749,6 @@ export default function App() {
           </div>
         )}
 
-        {/* NUOVA SCHEDA BILANCIERE & PERCENTUALI */}
         {coachTab === 'barbell' && (
           <div className="space-y-4">
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-4">
@@ -3273,7 +3874,6 @@ export default function App() {
                     Dischi da inserire su <span className="text-amber-400 underline">CIASCUN LATO</span>:
                   </p>
 
-                  {/* Rappresentazione visiva dischi sul perno */}
                   <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex items-center justify-center gap-1.5 overflow-x-auto min-h-[96px]">
                     <div className="h-3 w-12 bg-zinc-600 rounded-l-md shrink-0 flex items-center justify-center">
                       <span className="text-[8px] font-extrabold text-zinc-950">{barWeight}kg</span>
@@ -3290,7 +3890,6 @@ export default function App() {
                     <div className="h-3 w-4 bg-zinc-600 rounded-r-md shrink-0" />
                   </div>
 
-                  {/* Riepilogo testuale raggruppato */}
                   <div className="flex flex-wrap justify-center gap-2">
                     {Object.entries(
                       barbellResult.plates.reduce((acc, p) => {
@@ -3320,7 +3919,45 @@ export default function App() {
 
         {coachTab === 'settings' && (
           <div className="space-y-4">
-            {/* NUOVA SEZIONE FERIE & CHIUSURA STUDIO */}
+            {/* BACHECA COMUNICAZIONI A COMPARSA */}
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+              <div>
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <Megaphone className="w-4 h-4 text-amber-400" /> Bacheca Comunicazioni Studio
+                </h2>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Scrivi un avviso qui sotto per mostrarlo in cima all’app delle atlete. Se lo lasci vuoto o premi <strong className="text-zinc-200">Rimuovi</strong>, scompare senza lasciare alcuno spazio vuoto.
+                </p>
+              </div>
+
+              <form onSubmit={handleSaveStudioAnnouncement} className="space-y-2.5">
+                <textarea
+                  rows={2}
+                  value={announcementDraft}
+                  onChange={(e) => setAnnouncementDraft(e.target.value)}
+                  placeholder="Es. Sabato prossimo apertura straordinaria alle 8:30 oppure Ricordate le scarpe pulite di ricambio..."
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  {activeAnnouncement && (
+                    <button
+                      type="button"
+                      onClick={handleClearStudioAnnouncement}
+                      className="bg-zinc-950 border border-zinc-700 text-zinc-300 hover:text-rose-300 text-xs font-bold px-3.5 py-2 rounded-xl"
+                    >
+                      Rimuovi Avviso
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-4 py-2 rounded-xl"
+                  >
+                    Pubblica alle Atlete
+                  </button>
+                </div>
+              </form>
+            </div>
+
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
               <div>
                 <h2 className="font-bold text-sm text-white flex items-center gap-2">
@@ -3956,6 +4593,23 @@ export default function App() {
               onChange={(e) => setNewClientForm({ ...newClientForm, goal: e.target.value })}
               className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
+            <div>
+              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
+                Arriva tramite "Porta un'Amica"? (Opzionale)
+              </label>
+              <select
+                value={newClientForm.referredByClientId}
+                onChange={(e) => setNewClientForm({ ...newClientForm, referredByClientId: e.target.value })}
+                className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
+              >
+                <option value="">Nessun codice invito</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Invitata da {c.name} ({getClientReferralCode(c)}) — accredita +1 seduta omaggio
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -4071,4 +4725,4 @@ export default function App() {
       )}
     </div>
   );
-}
+} 

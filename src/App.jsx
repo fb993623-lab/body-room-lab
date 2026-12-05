@@ -41,7 +41,11 @@ import {
   Ruler,
   Sparkles,
   Download,
-  Share
+  Share,
+  Activity,
+  BarChart3,
+  Eye,
+  LogIn
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -140,9 +144,10 @@ const getSlotAvailability = (slotStr, bookedTimes, maxCapacity = 2, lessonDurati
   };
 };
 
+// AGGIORNATO: Di default mostra sempre 4 caselle (o il numero specificato dall'utente fino a 10)
 const getSetsCount = (setsVal) => {
   const n = parseInt(String(setsVal || '').replace(/\D/g, ''), 10);
-  if (isNaN(n) || n < 1) return 3;
+  if (isNaN(n) || n < 4) return 4;
   return Math.min(n, 10);
 };
 
@@ -219,7 +224,7 @@ const parseExerciseLine = (rawLine, idx) => {
     .map((s) => s.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
-  const setsStr = setsRepsMatch ? setsRepsMatch[1] : '3';
+  const setsStr = setsRepsMatch ? setsRepsMatch[1] : '4';
   const count = getSetsCount(setsStr);
 
   return {
@@ -278,6 +283,7 @@ export default function App() {
   const [clients, setClients] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [history, setHistory] = useState([]);
+  const [activityLogs, setActivityLogs] = useState([]); // NUOVO: Registro eventi live per la Dashboard
   const [coachSettings, setCoachSettings] = useState({
     coachPassword: 'coach123',
     maxAthletesPerSlot: 2,
@@ -312,7 +318,7 @@ export default function App() {
   const [showNewApptModal, setShowNewApptModal] = useState(false);
   const [newApptForm, setNewApptForm] = useState({ clientId: '', date: getTodayStr(0), time: '10:00', workoutDay: '' });
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(null);
-  const [newExForm, setNewExForm] = useState({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
+  const [newExForm, setNewExForm] = useState({ name: '', sets: '4', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
 
   const [pasteModalWorkoutId, setPasteModalWorkoutId] = useState(null);
   const [pastedText, setPastedText] = useState('');
@@ -368,10 +374,38 @@ export default function App() {
 
   const [videoForm, setVideoForm] = useState({ title: '', category: 'Glutei & Gambe', url: '' });
   const [videoSearch, setVideoSearch] = useState('');
+  const [dashFilter, setDashFilter] = useState('ALL'); // Filtro log dashboard
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3200);
+  };
+
+  // NUOVA FUNZIONE: Registra le attività delle atlete su Firebase/LocalStorage in tempo reale
+  const logActivity = async (clientId, clientName, type, details) => {
+    const id = 'log_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+    const now = new Date();
+    const dateStr = now.toISOString().split('T')[0];
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    
+    const logObj = {
+      id,
+      clientId,
+      clientName,
+      type, // 'login' | 'video' | 'booking'
+      details,
+      date: dateStr,
+      time: timeStr,
+      timestamp: now.getTime()
+    };
+
+    if (!isFirebaseConfigured) {
+      const next = [logObj, ...activityLogs].slice(0, 150);
+      setActivityLogs(next);
+      localStorage.setItem('fc_logs', JSON.stringify(next));
+    } else if (db) {
+      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'activity_logs', id), logObj);
+    }
   };
 
   useEffect(() => {
@@ -420,6 +454,7 @@ export default function App() {
       const localAppts = JSON.parse(localStorage.getItem('fc_appts') || 'null');
       const localHist = JSON.parse(localStorage.getItem('fc_hist') || 'null');
       const localSettings = JSON.parse(localStorage.getItem('fc_settings') || 'null');
+      const localLogs = JSON.parse(localStorage.getItem('fc_logs') || 'null');
 
       if (!localClients) {
         localStorage.setItem('fc_clients', JSON.stringify(SEED_CLIENTS));
@@ -428,6 +463,7 @@ export default function App() {
         setClients(localClients);
         setAppointments(localAppts || []);
         setHistory(localHist || []);
+        setActivityLogs(localLogs || []);
       }
       if (localSettings) setCoachSettings((prev) => ({ ...prev, ...localSettings }));
       return;
@@ -453,6 +489,13 @@ export default function App() {
       setHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
+    const unsubLogs = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'activity_logs'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      setActivityLogs(list);
+    });
+
     const unsubSettings = onSnapshot(doc(db, 'artifacts', APP_ID, 'public', 'data', 'settings', 'main'), async (snap) => {
       if (snap.exists()) {
         setCoachSettings((prev) => ({ ...prev, ...snap.data() }));
@@ -465,6 +508,7 @@ export default function App() {
       unsubClients();
       unsubAppts();
       unsubHist();
+      unsubLogs();
       unsubSettings();
     };
   }, [userReady]);
@@ -813,7 +857,7 @@ export default function App() {
     }
   };
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
     if (loginRole === 'coach') {
@@ -841,6 +885,8 @@ export default function App() {
         setSession(s);
         localStorage.setItem('fitcoach_session', JSON.stringify(s));
         setPasswordInput('');
+        // REGISTRA ACCESSO IN DASHBOARD
+        await logActivity(client.id, client.name, 'login', 'Accesso effettuato nell’app');
       } else {
         setLoginError('Password errata. Chiedi al tuo Coach se l’hai dimenticata.');
       }
@@ -986,6 +1032,12 @@ export default function App() {
         status: 'scheduled',
         workoutDay: me.workouts?.[0]?.dayName || 'Seduta Personalizzata'
       });
+      await logActivity(
+        me.id,
+        me.name,
+        'booking',
+        `Prenotato ${getDayNameIt(selectedDate)} ${formatDateIt(selectedDate)} alle ${time}`
+      );
       showToast(`Prenotato per ${formatDateIt(selectedDate)} alle ${time}!`);
     };
 
@@ -1142,6 +1194,7 @@ export default function App() {
                                     href={videoLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
+                                    onClick={() => logActivity(me.id, me.name, 'video', `Guardato video: ${ex.name}`)}
                                     className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full hover:bg-amber-500/25"
                                   >
                                     <Play className="w-3.5 h-3.5 fill-amber-400" /> Video
@@ -1541,6 +1594,48 @@ export default function App() {
     setCalendarMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
+  // STATISTICHE LIVE PER LA DASHBOARD COACH
+  const activeValidAppointments = appointments.filter(
+    (a) => a.status !== 'cancelled' && a.status !== 'late_cancelled'
+  );
+  const weekdayOrder = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
+  const dayCountsMap = { Lunedì: 0, Martedì: 0, Mercoledì: 0, Giovedì: 0, Venerdì: 0, Sabato: 0 };
+  const timeCountsMap = {};
+
+  activeValidAppointments.forEach((a) => {
+    const dName = getDayNameIt(a.date);
+    if (dayCountsMap[dName] !== undefined) {
+      dayCountsMap[dName] += 1;
+    }
+    if (a.time) {
+      timeCountsMap[a.time] = (timeCountsMap[a.time] || 0) + 1;
+    }
+  });
+
+  const maxDayCount = Math.max(1, ...Object.values(dayCountsMap));
+  const sortedFavoriteTimes = Object.entries(timeCountsMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
+  const maxTimeCount = sortedFavoriteTimes.length > 0 ? sortedFavoriteTimes[0][1] : 1;
+
+  const todayLogsCount = activityLogs.filter((l) => l.date === getTodayStr(0)).length;
+  const filteredActivityLogs = activityLogs.filter(
+    (l) => dashFilter === 'ALL' || l.type === dashFilter
+  );
+
+  const handleClearActivityLogs = async () => {
+    if (!window.confirm('Vuoi svuotare lo storico delle attività nella Dashboard?')) return;
+    if (!isFirebaseConfigured) {
+      setActivityLogs([]);
+      localStorage.setItem('fc_logs', JSON.stringify([]));
+    } else if (db) {
+      for (const item of activityLogs) {
+        await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'activity_logs', item.id));
+      }
+    }
+    showToast('Registro attività svuotato.');
+  };
+
   const activeClientHistory = activeClient
     ? history.filter((h) => h.clientId === activeClient.id).sort((a, b) => b.date.localeCompare(a.date))
     : [];
@@ -1767,7 +1862,7 @@ export default function App() {
       };
     });
     await saveClientData({ ...activeClient, workouts: updatedWorkouts });
-    setNewExForm({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
+    setNewExForm({ name: '', sets: '4', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
     setShowAddExerciseModal(null);
     showToast('Esercizio aggiunto alla scheda!');
   };
@@ -1845,6 +1940,15 @@ export default function App() {
               </p>
             </div>
           </div>
+          {todayLogsCount > 0 && (
+            <button
+              onClick={() => setCoachTab('dashboard')}
+              className="bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              {todayLogsCount} eventi oggi
+            </button>
+          )}
         </div>
       </header>
 
@@ -2666,6 +2770,191 @@ export default function App() {
           </div>
         )}
 
+        {coachTab === 'dashboard' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
+                <p className="text-[10px] font-bold uppercase text-zinc-400">Accessi App</p>
+                <p className="text-xl font-extrabold text-amber-400 mt-1">
+                  {activityLogs.filter((l) => l.type === 'login').length}
+                </p>
+              </div>
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
+                <p className="text-[10px] font-bold uppercase text-zinc-400">Video Visti</p>
+                <p className="text-xl font-extrabold text-emerald-400 mt-1">
+                  {activityLogs.filter((l) => l.type === 'video').length}
+                </p>
+              </div>
+              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
+                <p className="text-[10px] font-bold uppercase text-zinc-400">Prenotazioni</p>
+                <p className="text-xl font-extrabold text-white mt-1">
+                  {activeValidAppointments.length}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
+                  <BarChart3 className="w-4 h-4" /> Giorni Preferiti dalle Atlete
+                </h2>
+                <span className="text-[11px] text-zinc-500">Su {activeValidAppointments.length} sedute</span>
+              </div>
+
+              <div className="space-y-2">
+                {weekdayOrder.map((dayName) => {
+                  const count = dayCountsMap[dayName] || 0;
+                  const pct = activeValidAppointments.length > 0
+                    ? Math.round((count / activeValidAppointments.length) * 100)
+                    : 0;
+                  const barWidth = Math.round((count / maxDayCount) * 100);
+                  return (
+                    <div key={dayName} className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-bold text-zinc-200">{dayName}</span>
+                        <span className="text-zinc-400">
+                          <strong className="text-amber-400">{count}</strong> ({pct}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-zinc-950 h-2 rounded-full overflow-hidden border border-zinc-800">
+                        <div
+                          className="bg-gradient-to-r from-amber-400 to-amber-500 h-full rounded-full transition-all duration-500"
+                          style={{ width: `${barWidth}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
+              <h2 className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
+                <Clock className="w-4 h-4" /> Fasce Orarie Più Richieste
+              </h2>
+              {sortedFavoriteTimes.length === 0 ? (
+                <p className="text-xs text-zinc-500">Nessuna prenotazione registrata per calcolare gli orari preferiti.</p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {sortedFavoriteTimes.map(([timeSlot, count], idx) => (
+                    <div
+                      key={timeSlot}
+                      className={`p-3 rounded-xl border ${
+                        idx === 0
+                          ? 'bg-amber-500/15 border-amber-500/40'
+                          : 'bg-zinc-950 border-zinc-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-extrabold text-white">{timeSlot}</span>
+                        {idx === 0 && (
+                          <span className="text-[9px] font-extrabold uppercase bg-amber-400 text-zinc-950 px-1.5 py-0.5 rounded">
+                            Top
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1">
+                        <strong className="text-amber-400">{count}</strong> {count === 1 ? 'prenotazione' : 'prenotazioni'}
+                      </p>
+                      <div className="w-full bg-zinc-900 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                        <div
+                          className="bg-amber-400 h-full"
+                          style={{ width: `${Math.round((count / maxTimeCount) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <h2 className="text-xs font-extrabold uppercase text-white">Attività in Tempo Reale</h2>
+                </div>
+                {activityLogs.length > 0 && (
+                  <button
+                    onClick={handleClearActivityLogs}
+                    className="text-[11px] text-zinc-500 hover:text-rose-400"
+                  >
+                    Svuota log
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { id: 'ALL', label: 'Tutti' },
+                  { id: 'login', label: 'Accessi' },
+                  { id: 'video', label: 'Video Visti' },
+                  { id: 'booking', label: 'Prenotazioni' }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setDashFilter(tab.id)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition ${
+                      dashFilter === tab.id
+                        ? 'bg-amber-400 text-zinc-950'
+                        : 'bg-zinc-950 text-zinc-400 border border-zinc-800'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {filteredActivityLogs.length === 0 ? (
+                <p className="text-xs text-zinc-500 text-center py-6">
+                  Nessuna attività registrata in questa categoria. Appena un’atleta entrerà nell’app, guarderà un video o prenoterà, apparirà qui in tempo reale.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                  {filteredActivityLogs.slice(0, 50).map((log) => {
+                    const isVideo = log.type === 'video';
+                    const isBooking = log.type === 'booking';
+                    return (
+                      <div
+                        key={log.id}
+                        className="bg-zinc-950 border border-zinc-800/90 rounded-xl p-3 flex items-start justify-between gap-2.5"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div
+                            className={`p-2 rounded-lg shrink-0 mt-0.5 ${
+                              isVideo
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : isBooking
+                                ? 'bg-amber-500/15 text-amber-400'
+                                : 'bg-zinc-800 text-zinc-300'
+                            }`}
+                          >
+                            {isVideo ? (
+                              <Eye className="w-3.5 h-3.5" />
+                            ) : isBooking ? (
+                              <CalendarIcon className="w-3.5 h-3.5" />
+                            ) : (
+                              <LogIn className="w-3.5 h-3.5" />
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-white">{log.clientName}</p>
+                            <p className="text-[11px] text-zinc-300">{log.details}</p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="text-[11px] font-extrabold text-amber-400 block">{log.time}</span>
+                          <span className="text-[10px] text-zinc-500">{formatDateIt(log.date).slice(0, 5)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {coachTab === 'settings' && (
           <div className="space-y-4">
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
@@ -2768,19 +3057,19 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-3 py-2.5 flex justify-around items-center z-40">
+      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-2 py-2.5 flex justify-around items-center z-40">
         <button
           onClick={() => setCoachTab('agenda')}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
             coachTab === 'agenda' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
           <CalendarIcon className="w-5 h-5" />
-          Agenda & Cassa
+          Agenda
         </button>
         <button
           onClick={() => setCoachTab('clients')}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
             coachTab === 'clients' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
@@ -2789,7 +3078,7 @@ export default function App() {
         </button>
         <button
           onClick={() => setCoachTab('videos')}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
             coachTab === 'videos' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
@@ -2797,13 +3086,22 @@ export default function App() {
           Video
         </button>
         <button
+          onClick={() => setCoachTab('dashboard')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'dashboard' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Activity className="w-5 h-5" />
+          Dashboard
+        </button>
+        <button
           onClick={() => setCoachTab('settings')}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
             coachTab === 'settings' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
           <Settings className="w-5 h-5" />
-          Orari & Setup
+          Orari
         </button>
       </nav>
 
@@ -3108,7 +3406,7 @@ export default function App() {
               rows={7}
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
-              placeholder={`Esempio:\nHip Thrust Bilanciere 4x10 60kg rec 90s - pausa 2s\nSquat 4x8 50kg rec 90s\nLeg Curl 3x12 30kg rec 60s`}
+              placeholder={`Esempio:\nHip Thrust Bilanciere 4x10 60kg rec 90s - pausa 2s\nSquat 4x8 50kg rec 90s\nLeg Curl 4x12 30kg rec 60s`}
               className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-2xl p-3.5 text-xs font-mono focus:outline-none focus:border-amber-400"
             />
 

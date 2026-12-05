@@ -246,20 +246,14 @@ function BRLMonogramLogo({ className = "w-16 h-16" }) {
       <path d="M 12 50 L 17 50" strokeWidth="2" stroke="currentColor" opacity="0.6"/>
       <rect x="17" y="42" width="2" height="16" rx="0.5" fill="currentColor" opacity="0.8"/>
       <rect x="21" y="38" width="2" height="24" rx="0.5" fill="currentColor"/>
-      
       <path d="M 23 50 L 32 50" strokeWidth="3" stroke="currentColor"/>
-      
       <path d="M 33 26 L 53 26" strokeWidth="4" />
       <path d="M 33 26 L 33 74" strokeWidth="4" />
       <path d="M 33 74 L 54 74" strokeWidth="4" />
-      
       <path d="M 33 46 L 50 46 C 58 46, 58 26, 50 26" strokeWidth="4" />
-      
       <path d="M 46 46 L 58 74" strokeWidth="4" />
-      
       <path d="M 42 74 C 58 74, 66 74, 62 48" strokeWidth="3.5" opacity="0.9"/>
       <path d="M 50 48 L 57 48" strokeWidth="3" />
-      
       <path d="M 68 50 L 77 50" strokeWidth="3" stroke="currentColor"/>
       <rect x="77" y="38" width="2" height="24" rx="0.5" fill="currentColor"/>
       <rect x="81" y="42" width="2" height="16" rx="0.5" fill="currentColor" opacity="0.8"/>
@@ -305,6 +299,8 @@ export default function App() {
   const [coachTab, setCoachTab] = useState('agenda');
   const [clientTab, setClientTab] = useState('workout');
   const [selectedDate, setSelectedDate] = useState(getTodayStr(0));
+  const [calendarMonth, setCalendarMonth] = useState(() => getTodayStr(0).slice(0, 7));
+  const [showMonthGrid, setShowMonthGrid] = useState(true);
   const [activeClientId, setActiveClientId] = useState('c1');
   const [copiedId, setCopiedId] = useState(null);
   const [toast, setToast] = useState(null);
@@ -889,7 +885,7 @@ export default function App() {
       </div>
     );
   }
- const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
+  const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
 
   if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
@@ -1455,6 +1451,18 @@ export default function App() {
     .filter((a) => a.date === selectedDate)
     .sort((a, b) => a.time.localeCompare(b.time));
 
+  const [calYear, calMon] = calendarMonth.split('-').map(Number);
+  const daysInMonthCount = new Date(calYear, calMon, 0).getDate();
+  const firstWeekdayOffset = (new Date(calYear, calMon - 1, 1).getDay() + 6) % 7;
+  const monthLabelIt = new Date(calYear, calMon - 1, 1).toLocaleDateString('it-IT', {
+    month: 'long',
+    year: 'numeric'
+  });
+  const shiftCalendarMonth = (delta) => {
+    const d = new Date(calYear, calMon - 1 + delta, 1);
+    setCalendarMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+
   const activeClientHistory = activeClient
     ? history.filter((h) => h.clientId === activeClient.id).sort((a, b) => b.date.localeCompare(a.date))
     : [];
@@ -1812,12 +1820,75 @@ export default function App() {
               )}
             </div>
 
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
+                  <CalendarIcon className="w-4 h-4" /> Prospetto Mensile
+                </span>
+                <button
+                  onClick={() => setShowMonthGrid(!showMonthGrid)}
+                  className="text-[11px] font-semibold text-zinc-400 hover:text-amber-400"
+                >
+                  {showMonthGrid ? 'Nascondi' : 'Mostra'}
+                </button>
+              </div>
+
+              {showMonthGrid && (
+                <>
+                  <div className="flex items-center justify-between bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800">
+                    <button onClick={() => shiftCalendarMonth(-1)} className="p-1 text-zinc-400 hover:text-white">
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-xs font-extrabold uppercase text-white capitalize">{monthLabelIt}</span>
+                    <button onClick={() => shiftCalendarMonth(1)} className="p-1 text-zinc-400 hover:text-white">
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((d) => (
+                      <div key={d} className="text-[10px] font-bold text-zinc-500 py-1">{d}</div>
+                    ))}
+                    {Array.from({ length: firstWeekdayOffset }).map((_, i) => (
+                      <div key={`empty_${i}`} />
+                    ))}
+                    {Array.from({ length: daysInMonthCount }, (_, idx) => {
+                      const dayNum = idx + 1;
+                      const dateStr = `${calendarMonth}-${String(dayNum).padStart(2, '0')}`;
+                      const count = appointments.filter(
+                        (a) => a.date === dateStr && a.status !== 'cancelled' && a.status !== 'late_cancelled'
+                      ).length;
+                      const isSelected = selectedDate === dateStr;
+                      return (
+                        <button
+                          key={dateStr}
+                          onClick={() => setSelectedDate(dateStr)}
+                          className={`py-1.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center transition ${
+                            isSelected
+                              ? 'bg-amber-400 text-zinc-950 border-amber-400 shadow'
+                              : 'bg-zinc-950/80 text-zinc-200 border-zinc-800 hover:border-amber-400/50'
+                          }`}
+                        >
+                          <span>{dayNum}</span>
+                          <span className={`text-[9px] leading-none mt-0.5 ${isSelected ? 'text-zinc-900 font-extrabold' : 'text-amber-400'}`}>
+                            {count > 0 ? `${count} app.` : '·'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+
             <div className="flex items-center justify-between bg-zinc-900/90 p-3 rounded-2xl border border-zinc-800 shadow-lg">
               <button
                 onClick={() => {
                   const d = new Date(selectedDate + 'T12:00:00');
                   d.setDate(d.getDate() - 1);
-                  setSelectedDate(d.toISOString().split('T')[0]);
+                  const nextStr = d.toISOString().split('T')[0];
+                  setSelectedDate(nextStr);
+                  setCalendarMonth(nextStr.slice(0, 7));
                 }}
                 className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-300"
               >
@@ -1831,7 +1902,9 @@ export default function App() {
                 onClick={() => {
                   const d = new Date(selectedDate + 'T12:00:00');
                   d.setDate(d.getDate() + 1);
-                  setSelectedDate(d.toISOString().split('T')[0]);
+                  const nextStr = d.toISOString().split('T')[0];
+                  setSelectedDate(nextStr);
+                  setCalendarMonth(nextStr.slice(0, 7));
                 }}
                 className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-300"
               >
@@ -2113,7 +2186,7 @@ export default function App() {
                         onClick={() => setShowCheckInModal(true)}
                         className="text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
-                        <Camera className="w-3.5 h-3.5 animate-pulse" /> Check Foto 360° & Misure ({(activeClient.checkIns || []).length})
+                        <Camera className="w-3.5 h-3.5" /> Check Foto 360° & Misure ({(activeClient.checkIns || []).length})
                       </button>
                       <button
                         onClick={() => {
@@ -2387,7 +2460,7 @@ export default function App() {
                                   <div key={aw.id}>
                                     <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
                                     <ul className="space-y-1">
-                                      {(arch.exercises || []).map((aex) => (
+                                      {(aw.exercises || []).map((aex) => (
                                         <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
                                           <span>
                                             • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
@@ -2500,7 +2573,7 @@ export default function App() {
                             <Play className="w-3 h-3 fill-amber-400" /> Apri
                           </a>
                           <button
-                            onClick={() => handleDeleteVideoFromLibrary(vidId => handleDeleteVideoFromLibrary(v.id))}
+                            onClick={() => handleDeleteVideoFromLibrary(v.id)}
                             className="p-1.5 text-zinc-500 hover:text-rose-400"
                             title="Elimina video"
                           >
@@ -2604,7 +2677,7 @@ export default function App() {
                   Salva
                 </button>
               </div>
-              <div className="pt-2 border-t border-zinc-850">
+              <div className="pt-2 border-t border-zinc-800">
                 <button
                   onClick={handleLogout}
                   className="w-full py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-2"
@@ -3166,4 +3239,4 @@ export default function App() {
       )}
     </div>
   );
-} 
+}

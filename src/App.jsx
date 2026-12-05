@@ -34,7 +34,13 @@ import {
   History,
   ChevronDown,
   ChevronUp,
-  CreditCard
+  CreditCard,
+  Video,
+  Camera,
+  Wallet,
+  AlertTriangle,
+  Play,
+  Ruler
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -73,6 +79,12 @@ const getDayNameIt = (dateStr) => {
   const days = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
   const d = new Date(dateStr + 'T12:00:00');
   return days[d.getDay()];
+};
+
+const getHoursUntilAppointment = (dateStr, timeStr) => {
+  if (!dateStr || !timeStr) return 999;
+  const target = new Date(`${dateStr}T${timeStr}:00`);
+  return (target.getTime() - Date.now()) / (1000 * 60 * 60);
 };
 
 const DEFAULT_SLOTS = [];
@@ -132,6 +144,27 @@ const normalizeSetReps = (ex) => {
   return Array.from({ length: count }, (_, i) => (existing[i] !== undefined ? existing[i] : ''));
 };
 
+const compressImageFile = (file, maxWidth = 650, quality = 0.68) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
 const SEED_CLIENTS = [
   {
     id: 'c1',
@@ -141,10 +174,12 @@ const SEED_CLIENTS = [
     notes: 'Focus su connessione mente-muscolo nello squat',
     billing: {
       lessonsCount: 8,
+      lessonsUsed: 0,
       amount: 160,
       dueDate: getTodayStr(15),
       paid: false
     },
+    checkIns: [],
     archivedWorkouts: [],
     workouts: [
       {
@@ -208,6 +243,7 @@ export default function App() {
   const [coachSettings, setCoachSettings] = useState({
     coachPassword: 'coach123',
     maxAthletesPerSlot: 2,
+    videoLibrary: [],
     availableSlots: {
       1: ['09:00', '10:00', '11:00', '16:00', '17:00', '18:00', '19:00'],
       2: ['09:00', '10:00', '15:00', '16:00', '17:00', '18:00'],
@@ -220,7 +256,7 @@ export default function App() {
   });
 
   const [loginRole, setLoginRole] = useState('client');
-  const [selectedClientId, setSelectedClientId] = useState('');
+  const [nameInput, setNameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
 
@@ -236,7 +272,7 @@ export default function App() {
   const [showNewApptModal, setShowNewApptModal] = useState(false);
   const [newApptForm, setNewApptForm] = useState({ clientId: '', date: getTodayStr(0), time: '10:00', workoutDay: '' });
   const [showAddExerciseModal, setShowAddExerciseModal] = useState(null);
-  const [newExForm, setNewExForm] = useState({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '' });
+  const [newExForm, setNewExForm] = useState({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
 
   const [pasteModalWorkoutId, setPasteModalWorkoutId] = useState(null);
   const [pastedText, setPastedText] = useState('');
@@ -255,14 +291,32 @@ export default function App() {
   const [showBillingModal, setShowBillingModal] = useState(false);
   const [billingForm, setBillingForm] = useState({
     lessonsCount: 8,
+    lessonsUsed: 0,
     amount: 160,
     dueDate: getTodayStr(30),
     paid: false
   });
 
+  const [showCheckInModal, setShowCheckInModal] = useState(false);
+  const [checkInForm, setCheckInForm] = useState({
+    date: getTodayStr(0),
+    weightKg: '',
+    waistCm: '',
+    hipsCm: '',
+    thighCm: '',
+    note: '',
+    photoFront: '',
+    photoSide: ''
+  });
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [lightboxImg, setLightboxImg] = useState(null);
+
+  const [videoForm, setVideoForm] = useState({ title: '', category: 'Glutei & Gambe', url: '' });
+  const [videoSearch, setVideoSearch] = useState('');
+
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3200);
   };
 
   useEffect(() => {
@@ -329,9 +383,6 @@ export default function App() {
   }, [userReady]);
 
   useEffect(() => {
-    if (clients.length > 0 && !selectedClientId) {
-      setSelectedClientId(clients[0].id);
-    }
     if (clients.length > 0 && !clients.find((c) => c.id === activeClientId)) {
       setActiveClientId(clients[0].id);
     }
@@ -347,11 +398,25 @@ export default function App() {
     }
   };
 
+  const findVideoForExercise = (exercise) => {
+    if (exercise.videoUrl && exercise.videoUrl.trim()) return exercise.videoUrl.trim();
+    const lib = coachSettings.videoLibrary || [];
+    const exName = (exercise.name || '').toLowerCase().trim();
+    if (!exName) return null;
+    const exact = lib.find((v) => v.title.toLowerCase().trim() === exName);
+    if (exact) return exact.url;
+    const partial = lib.find(
+      (v) => exName.includes(v.title.toLowerCase().trim()) || v.title.toLowerCase().trim().includes(exName)
+    );
+    return partial ? partial.url : null;
+  };
+
   const handleSaveBilling = async (e) => {
     e.preventDefault();
     if (!activeClient) return;
     const nextBilling = {
       lessonsCount: Number(billingForm.lessonsCount) || 0,
+      lessonsUsed: Number(billingForm.lessonsUsed) || 0,
       amount: Number(billingForm.amount) || 0,
       dueDate: billingForm.dueDate || getTodayStr(30),
       paid: Boolean(billingForm.paid)
@@ -361,9 +426,26 @@ export default function App() {
     showToast('Piano mensile aggiornato!');
   };
 
+  const handleAdjustLessonsUsed = async (clientObj, delta) => {
+    const current = clientObj.billing || {
+      lessonsCount: 8,
+      lessonsUsed: 0,
+      amount: 160,
+      dueDate: getTodayStr(30),
+      paid: false
+    };
+    const nextUsed = Math.max(0, (Number(current.lessonsUsed) || 0) + delta);
+    await saveClientData({
+      ...clientObj,
+      billing: { ...current, lessonsUsed: nextUsed }
+    });
+    showToast(`Lezioni usate aggiornate: ${nextUsed}/${current.lessonsCount}`);
+  };
+
   const handleToggleBillingPaid = async (clientObj) => {
     const current = clientObj.billing || {
       lessonsCount: 8,
+      lessonsUsed: 0,
       amount: 160,
       dueDate: getTodayStr(30),
       paid: false
@@ -379,6 +461,7 @@ export default function App() {
   const handleRenewNextMonth = async (clientObj) => {
     const current = clientObj.billing || {
       lessonsCount: 8,
+      lessonsUsed: 0,
       amount: 160,
       dueDate: getTodayStr(0),
       paid: true
@@ -388,20 +471,73 @@ export default function App() {
       ...clientObj,
       billing: {
         ...current,
+        lessonsUsed: 0,
         dueDate: nextDue,
         paid: false
       }
     });
-    showToast(`Rinnovato al ${formatDateIt(nextDue)} (Da Saldare)!`);
+    showToast(`Rinnovato al ${formatDateIt(nextDue)} (0/${current.lessonsCount} lezioni)!`);
   };
 
   const copyBillingReminder = (clientObj) => {
     const b = clientObj.billing;
     if (!b) return;
+    const used = Number(b.lessonsUsed) || 0;
+    const remaining = Math.max(0, (Number(b.lessonsCount) || 0) - used);
     const appUrl = window.location.origin;
-    const text = `Ciao ${clientObj.name.split(' ')[0]}! Ti ricordo il rinnovo del tuo piano mensile Body Room Lab:\n• Pacchetto: ${b.lessonsCount} lezioni\n• Importo: ${b.amount} €\n• Scadenza: ${formatDateIt(b.dueDate)}\n\nPuoi controllare lo stato e prenotare le sedute direttamente dall'app:\n${appUrl}`;
+    const text = `Ciao ${clientObj.name.split(' ')[0]}! Riepilogo del tuo piano mensile Body Room Lab:\n• Pacchetto: ${b.lessonsCount} lezioni (usate ${used}, restanti ${remaining})\n• Importo: ${b.amount} €\n• Scadenza: ${formatDateIt(b.dueDate)}\n\nAccedi all'app con il tuo nome e password:\n${appUrl}`;
     navigator.clipboard?.writeText(text);
-    showToast('Promemoria pagamento copiato per WhatsApp!');
+    showToast('Promemoria copiato per WhatsApp!');
+  };
+
+  const handlePhotoUpload = async (field, file) => {
+    if (!file) return;
+    try {
+      setUploadingPhoto(true);
+      const dataUrl = await compressImageFile(file);
+      setCheckInForm((prev) => ({ ...prev, [field]: dataUrl }));
+    } catch {
+      showToast('Errore nel caricamento foto.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleSaveCheckIn = async (e) => {
+    e.preventDefault();
+    if (!activeClient) return;
+    const entry = {
+      id: 'chk_' + Date.now(),
+      date: checkInForm.date || getTodayStr(0),
+      weightKg: checkInForm.weightKg,
+      waistCm: checkInForm.waistCm,
+      hipsCm: checkInForm.hipsCm,
+      thighCm: checkInForm.thighCm,
+      note: checkInForm.note.trim(),
+      photoFront: checkInForm.photoFront,
+      photoSide: checkInForm.photoSide
+    };
+    const nextChecks = [entry, ...(activeClient.checkIns || [])];
+    await saveClientData({ ...activeClient, checkIns: nextChecks });
+    setCheckInForm({
+      date: getTodayStr(0),
+      weightKg: '',
+      waistCm: '',
+      hipsCm: '',
+      thighCm: '',
+      note: '',
+      photoFront: '',
+      photoSide: ''
+    });
+    setShowCheckInModal(false);
+    showToast('Check foto e misure salvato nella scheda atleta!');
+  };
+
+  const handleDeleteCheckIn = async (clientObj, checkId) => {
+    if (!window.confirm('Eliminare questo check fotografico?')) return;
+    const nextChecks = (clientObj.checkIns || []).filter((c) => c.id !== checkId);
+    await saveClientData({ ...clientObj, checkIns: nextChecks });
+    showToast('Check eliminato.');
   };
 
   const buildArchiveSnapshot = (clientObj, customTitle = '') => {
@@ -477,13 +613,43 @@ export default function App() {
     }
   };
 
-  const updateAppointmentStatus = async (id, status) => {
+  const handleCompleteAppointmentWithConfirm = async (appt) => {
+    if (appt.status === 'completed') {
+      showToast('Lezione già completata e conteggiata.');
+      return;
+    }
+    const client = clients.find((c) => c.id === appt.clientId);
+    const shouldDeduct = window.confirm(
+      `Confermi che ${appt.clientName} ha svolto la lezione delle ${appt.time}?\n\nPremendo OK verrà scalata 1 lezione dal suo pacchetto mensile.`
+    );
+    if (!shouldDeduct) return;
+
     if (!isFirebaseConfigured) {
-      const next = appointments.map((a) => (a.id === id ? { ...a, status } : a));
+      const next = appointments.map((a) => (a.id === appt.id ? { ...a, status: 'completed' } : a));
       setAppointments(next);
       localStorage.setItem('fc_appts', JSON.stringify(next));
     } else {
-      await updateDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', id), { status });
+      await updateDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', appt.id), {
+        status: 'completed'
+      });
+    }
+
+    if (client) {
+      const current = client.billing || {
+        lessonsCount: 8,
+        lessonsUsed: 0,
+        amount: 160,
+        dueDate: getTodayStr(30),
+        paid: false
+      };
+      const nextUsed = (Number(current.lessonsUsed) || 0) + 1;
+      await saveClientData({
+        ...client,
+        billing: { ...current, lessonsUsed: nextUsed }
+      });
+      showToast(`Lezione confermata! Scalata a ${client.name} (${nextUsed}/${current.lessonsCount}).`);
+    } else {
+      showToast('Appuntamento segnato come completato!');
     }
   };
 
@@ -494,6 +660,46 @@ export default function App() {
       localStorage.setItem('fc_appts', JSON.stringify(next));
     } else {
       await deleteDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', id));
+    }
+  };
+
+  const handleClientCancelAppointment = async (appt, meClient) => {
+    const hoursLeft = getHoursUntilAppointment(appt.date, appt.time);
+    if (hoursLeft >= 24) {
+      if (!window.confirm('Vuoi disdire questo appuntamento? Mancano più di 24 ore, quindi la lezione non verrà scalata.')) return;
+      await deleteAppointment(appt.id);
+      showToast('Appuntamento disdetto regolarmente.');
+    } else {
+      const okLate = window.confirm(
+        'ATTENZIONE — Regola delle 24 ore:\nMancano meno di 24 ore alla seduta. Se procedi con la disdetta tardiva, la lezione verrà comunque scalata dal tuo pacchetto mensile.\n\nConfermi comunque la disdetta?'
+      );
+      if (!okLate) return;
+
+      if (!isFirebaseConfigured) {
+        const next = appointments.map((a) =>
+          a.id === appt.id ? { ...a, status: 'late_cancelled' } : a
+        );
+        setAppointments(next);
+        localStorage.setItem('fc_appts', JSON.stringify(next));
+      } else {
+        await updateDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'appointments', appt.id), {
+          status: 'late_cancelled'
+        });
+      }
+
+      const current = meClient.billing || {
+        lessonsCount: 8,
+        lessonsUsed: 0,
+        amount: 160,
+        dueDate: getTodayStr(30),
+        paid: false
+      };
+      const nextUsed = (Number(current.lessonsUsed) || 0) + 1;
+      await saveClientData({
+        ...meClient,
+        billing: { ...current, lessonsUsed: nextUsed }
+      });
+      showToast('Disdetta tardiva registrata: 1 lezione scalata dal pacchetto.');
     }
   };
 
@@ -531,9 +737,14 @@ export default function App() {
         setLoginError('Password Coach non corretta.');
       }
     } else {
-      const client = clients.find((c) => c.id === selectedClientId);
+      const typedName = nameInput.trim().toLowerCase();
+      if (!typedName) {
+        setLoginError('Inserisci il tuo nome e cognome.');
+        return;
+      }
+      const client = clients.find((c) => c.name.trim().toLowerCase() === typedName);
       if (!client) {
-        setLoginError('Seleziona il tuo profilo.');
+        setLoginError('Nome non trovato. Controlla di aver scritto nome e cognome corretti.');
         return;
       }
       if (passwordInput.trim().toLowerCase() === client.password.trim().toLowerCase()) {
@@ -562,7 +773,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight">Body Room Lab</h1>
-              <p className="text-xs text-slate-400">Personal Training & Booking App</p>
+              <p className="text-xs text-slate-400">Personal Training & Coaching Privato</p>
             </div>
           </div>
 
@@ -591,18 +802,15 @@ export default function App() {
             <form onSubmit={handleLogin} className="space-y-4">
               {loginRole === 'client' && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Seleziona il tuo nome</label>
-                  <select
-                    value={selectedClientId}
-                    onChange={(e) => setSelectedClientId(e.target.value)}
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Nome e Cognome</label>
+                  <input
+                    type="text"
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    placeholder="Es. Giulia Bianchi"
+                    autoCapitalize="words"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-rose-500"
-                  >
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               )}
 
@@ -616,7 +824,7 @@ export default function App() {
                     type="password"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder={loginRole === 'coach' ? 'Es. coach123' : 'Es. giulia123'}
+                    placeholder={loginRole === 'coach' ? 'Password Coach' : 'La tua password'}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-white focus:outline-none focus:border-rose-500"
                   />
                 </div>
@@ -628,32 +836,36 @@ export default function App() {
                 type="submit"
                 className="w-full bg-rose-500 hover:bg-rose-600 active:scale-[0.99] text-white font-semibold py-3.5 rounded-xl shadow-lg shadow-rose-500/25 transition"
               >
-                Entra nell'App
+                Entra nel tuo Spazio
               </button>
             </form>
           </div>
         </div>
 
         <p className="text-center text-[11px] text-slate-500 py-4">
-          Aggiungi questa pagina alla schermata Home per usarla come App
+          Accesso riservato — Body Room Lab
         </p>
       </div>
     );
   }
- const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
+  const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
 
   if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
     if (!me) return null;
 
     const myAppointments = appointments
-      .filter((a) => a.clientId === me.id && a.status !== 'cancelled')
+      .filter((a) => a.clientId === me.id && a.status !== 'cancelled' && a.status !== 'late_cancelled')
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 
     const myHistory = history.filter((h) => h.clientId === me.id);
     const myArchives = me.archivedWorkouts || [];
+    const myChecks = me.checkIns || [];
     const billing = me.billing || null;
     const isOverdue = billing && !billing.paid && billing.dueDate && billing.dueDate < getTodayStr(0);
+    const lessonsTotal = Number(billing?.lessonsCount) || 0;
+    const lessonsUsed = Number(billing?.lessonsUsed) || 0;
+    const lessonsRemaining = Math.max(0, lessonsTotal - lessonsUsed);
 
     const prs = {};
     const historyByExercise = {};
@@ -673,7 +885,7 @@ export default function App() {
     const dayOfWeek = new Date(selectedDate + 'T12:00:00').getDay();
     const availableForDay = coachSettings.availableSlots?.[dayOfWeek] || [];
     const bookedOnSelectedDate = appointments
-      .filter((a) => a.date === selectedDate && a.status !== 'cancelled')
+      .filter((a) => a.date === selectedDate && a.status !== 'cancelled' && a.status !== 'late_cancelled')
       .map((a) => a.time);
 
     const handleBookSlot = async (time) => {
@@ -717,16 +929,30 @@ export default function App() {
           </div>
         )}
 
-        <header className="bg-slate-950 text-white px-5 pt-6 pb-5 rounded-b-3xl shadow-lg">
+        {lightboxImg && (
+          <div
+            onClick={() => setLightboxImg(null)}
+            className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4"
+          >
+            <img src={lightboxImg} alt="Check" className="max-h-[85vh] max-w-full rounded-2xl object-contain" />
+          </div>
+        )}
+
+        <header className="bg-gradient-to-br from-slate-950 via-slate-900 to-rose-950 text-white px-5 pt-6 pb-6 rounded-b-3xl shadow-xl">
           <div className="max-w-lg mx-auto flex items-center justify-between">
-            <div>
-              <p className="text-xs text-rose-400 font-semibold uppercase tracking-wider">Body Room Lab</p>
-              <h1 className="text-xl font-bold">Ciao, {me.name.split(' ')[0]}!</h1>
-              <p className="text-xs text-slate-400 mt-0.5">{me.goal}</p>
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-400 flex items-center justify-center font-extrabold text-lg shadow-lg shadow-rose-500/30">
+                {me.name.charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <p className="text-[11px] text-rose-300 font-bold uppercase tracking-wider">Body Room Lab</p>
+                <h1 className="text-xl font-extrabold tracking-tight">Ciao, {me.name.split(' ')[0]}!</h1>
+                <p className="text-xs text-slate-300 mt-0.5">{me.goal}</p>
+              </div>
             </div>
             <button
               onClick={handleLogout}
-              className="p-2.5 rounded-xl bg-slate-900 text-slate-300 hover:text-white"
+              className="p-2.5 rounded-xl bg-white/10 text-slate-200 hover:bg-white/20"
               title="Esci"
             >
               <LogOut className="w-5 h-5" />
@@ -735,48 +961,62 @@ export default function App() {
         </header>
 
         <main className="max-w-lg mx-auto px-4 pt-5 space-y-5">
-          {billing && billing.amount > 0 && (
+          {billing && (billing.amount > 0 || lessonsTotal > 0) && (
             <div
-              className={`rounded-2xl border p-4 shadow-sm flex items-center justify-between gap-3 ${
+              className={`rounded-2xl border p-4 shadow-sm space-y-2.5 ${
                 billing.paid
-                  ? 'bg-emerald-50/70 border-emerald-200'
+                  ? 'bg-emerald-50/80 border-emerald-200'
                   : isOverdue
                   ? 'bg-rose-50 border-rose-300'
                   : 'bg-amber-50/80 border-amber-200'
               }`}
             >
-              <div className="flex items-start gap-3">
-                <div
-                  className={`p-2.5 rounded-xl shrink-0 ${
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`p-2.5 rounded-xl shrink-0 ${
+                      billing.paid
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : isOverdue
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">
+                      Pacchetto Mensile • {billing.amount} €
+                    </p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Lezioni: <strong>{lessonsUsed} usate</strong> su {lessonsTotal} (restanti <strong>{lessonsRemaining}</strong>)
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Scadenza: <strong>{formatDateIt(billing.dueDate)}</strong>
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 text-[11px] font-extrabold px-3 py-1.5 rounded-full ${
                     billing.paid
-                      ? 'bg-emerald-100 text-emerald-700'
+                      ? 'bg-emerald-600 text-white'
                       : isOverdue
-                      ? 'bg-rose-100 text-rose-700'
-                      : 'bg-amber-100 text-amber-700'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-amber-500 text-white'
                   }`}
                 >
-                  <CreditCard className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900">
-                    Piano Mensile: {billing.lessonsCount} lezioni • {billing.amount} €
-                  </p>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    Scadenza: <strong>{formatDateIt(billing.dueDate)}</strong>
-                  </p>
-                </div>
+                  {billing.paid ? 'Saldato' : isOverdue ? 'Scaduto' : 'Da Saldare'}
+                </span>
               </div>
-              <span
-                className={`shrink-0 text-[11px] font-extrabold px-3 py-1.5 rounded-full ${
-                  billing.paid
-                    ? 'bg-emerald-600 text-white'
-                    : isOverdue
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-amber-500 text-white'
-                }`}
-              >
-                {billing.paid ? 'Saldato' : isOverdue ? 'Scaduto' : 'Da Saldare'}
-              </span>
+
+              {lessonsTotal > 0 && (
+                <div className="w-full bg-white/80 h-2 rounded-full overflow-hidden border border-black/5">
+                  <div
+                    className="bg-rose-500 h-full transition-all"
+                    style={{ width: `${Math.min(100, Math.round((lessonsUsed / lessonsTotal) * 100))}%` }}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -802,11 +1042,24 @@ export default function App() {
                   <div className="divide-y divide-slate-100">
                     {w.exercises.map((ex) => {
                       const seriesArr = normalizeSetReps(ex);
+                      const videoLink = findVideoForExercise(ex);
                       return (
                         <div key={ex.id} className="p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-start justify-between gap-3">
                             <div>
-                              <p className="font-semibold text-slate-900 text-sm">{ex.name}</p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-semibold text-slate-900 text-sm">{ex.name}</p>
+                                {videoLink && (
+                                  <a
+                                    href={videoLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 px-2 py-0.5 rounded-full hover:bg-rose-100"
+                                  >
+                                    <Play className="w-3 h-3 fill-rose-600" /> Video
+                                  </a>
+                                )}
+                              </div>
                               <p className="text-xs text-slate-500 mt-0.5">
                                 Target: {ex.sets} serie × {ex.reps} rip • Rec. {ex.rest}
                               </p>
@@ -912,33 +1165,41 @@ export default function App() {
 
           {clientTab === 'book' && (
             <div className="space-y-5">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <h2 className="font-bold text-sm text-slate-900 mb-3 flex items-center gap-2">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                   <CalendarIcon className="w-4 h-4 text-rose-500" /> I tuoi prossimi appuntamenti
                 </h2>
+                <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                  Puoi disdire gratuitamente fino a <strong>24 ore prima</strong>. Oltre tale limite la lezione verrà comunque scalata dal pacchetto.
+                </p>
                 {myAppointments.length === 0 ? (
                   <p className="text-xs text-slate-500">Nessun appuntamento in programma. Prenota qui sotto!</p>
                 ) : (
                   <div className="space-y-2">
-                    {myAppointments.map((a) => (
-                      <div key={a.id} className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-100">
-                        <div>
-                          <p className="text-sm font-bold text-slate-900">
-                            {getDayNameIt(a.date)} {formatDateIt(a.date)} — {a.time}
-                          </p>
-                          <p className="text-xs text-slate-500">{a.workoutDay}</p>
+                    {myAppointments.map((a) => {
+                      const hoursLeft = getHoursUntilAppointment(a.date, a.time);
+                      const isUnder24h = hoursLeft < 24;
+                      return (
+                        <div key={a.id} className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-100 gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-slate-900">
+                              {getDayNameIt(a.date)} {formatDateIt(a.date)} — {a.time}
+                            </p>
+                            <p className="text-xs text-slate-500">{a.workoutDay}</p>
+                          </div>
+                          <button
+                            onClick={() => handleClientCancelAppointment(a, me)}
+                            className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold shrink-0 ${
+                              isUnder24h
+                                ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                : 'text-rose-600 hover:bg-rose-50'
+                            }`}
+                          >
+                            {isUnder24h ? 'Disdici (<24h)' : 'Disdici'}
+                          </button>
                         </div>
-                        <button
-                          onClick={() => {
-                            deleteAppointment(a.id);
-                            showToast('Prenotazione annullata.');
-                          }}
-                          className="text-xs text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg font-medium"
-                        >
-                          Disdici
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1020,6 +1281,56 @@ export default function App() {
 
           {clientTab === 'progress' && (
             <div className="space-y-4">
+              {myChecks.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                  <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <Camera className="w-4 h-4 text-rose-500" /> I tuoi Check Foto & Misure
+                  </h2>
+                  <div className="space-y-3">
+                    {myChecks.map((chk) => (
+                      <div key={chk.id} className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-slate-900">Check del {formatDateIt(chk.date)}</span>
+                          {chk.weightKg && (
+                            <span className="text-xs font-bold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">
+                              {chk.weightKg} kg
+                            </span>
+                          )}
+                        </div>
+                        {(chk.waistCm || chk.hipsCm || chk.thighCm) && (
+                          <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
+                            {chk.waistCm && <span className="bg-white px-2 py-1 rounded-lg border border-slate-200">Vita: <strong>{chk.waistCm} cm</strong></span>}
+                            {chk.hipsCm && <span className="bg-white px-2 py-1 rounded-lg border border-slate-200">Fianchi: <strong>{chk.hipsCm} cm</strong></span>}
+                            {chk.thighCm && <span className="bg-white px-2 py-1 rounded-lg border border-slate-200">Coscia: <strong>{chk.thighCm} cm</strong></span>}
+                          </div>
+                        )}
+                        {chk.note && <p className="text-xs text-slate-600 italic">"{chk.note}"</p>}
+                        {(chk.photoFront || chk.photoSide) && (
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            {chk.photoFront && (
+                              <img
+                                src={chk.photoFront}
+                                alt="Fronte"
+                                onClick={() => setLightboxImg(chk.photoFront)}
+                                className="w-full h-44 object-cover rounded-xl border border-slate-200 cursor-pointer"
+                              />
+                            )}
+                            {chk.photoSide && (
+                              <img
+                                src={chk.photoSide}
+                                alt="Profilo"
+                                onClick={() => setLightboxImg(chk.photoSide)}
+                                className="w-full h-44 object-cover rounded-xl border border-slate-200 cursor-pointer"
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
                 <h2 className="font-bold text-sm text-slate-900 mb-3 flex items-center gap-2">
                   <Award className="w-4 h-4 text-amber-500" /> I tuoi Record Personali (PR)
@@ -1112,6 +1423,16 @@ export default function App() {
   const activeBilling = activeClient?.billing || null;
   const activeBillingOverdue =
     activeBilling && !activeBilling.paid && activeBilling.dueDate && activeBilling.dueDate < getTodayStr(0);
+
+  const totalPaidAmount = clients.reduce(
+    (sum, c) => (c.billing && c.billing.paid ? sum + (Number(c.billing.amount) || 0) : sum),
+    0
+  );
+  const totalUnpaidAmount = clients.reduce(
+    (sum, c) => (c.billing && !c.billing.paid && Number(c.billing.amount) > 0 ? sum + (Number(c.billing.amount) || 0) : sum),
+    0
+  );
+  const clientsToCollect = clients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
 
   const handleUpdateWeight = async (workoutId, exerciseId, delta) => {
     if (!activeClient) return;
@@ -1259,10 +1580,12 @@ export default function App() {
       notes: newClientForm.notes.trim(),
       billing: {
         lessonsCount: 8,
+        lessonsUsed: 0,
         amount: 160,
         dueDate: getTodayStr(30),
         paid: false
       },
+      checkIns: [],
       archivedWorkouts: [],
       workouts: [
         {
@@ -1318,14 +1641,35 @@ export default function App() {
       };
     });
     await saveClientData({ ...activeClient, workouts: updatedWorkouts });
-    setNewExForm({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '' });
+    setNewExForm({ name: '', sets: '3', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
     setShowAddExerciseModal(null);
     showToast('Esercizio aggiunto alla scheda!');
   };
 
+  const handleAddVideoToLibrary = async (e) => {
+    e.preventDefault();
+    if (!videoForm.title.trim() || !videoForm.url.trim()) return;
+    const newVid = {
+      id: 'vid_' + Date.now(),
+      title: videoForm.title.trim(),
+      category: videoForm.category,
+      url: videoForm.url.trim()
+    };
+    const nextLib = [newVid, ...(coachSettings.videoLibrary || [])];
+    await saveSettings({ ...coachSettings, videoLibrary: nextLib });
+    setVideoForm({ title: '', category: videoForm.category, url: '' });
+    showToast('Video aggiunto alla videoteca!');
+  };
+
+  const handleDeleteVideoFromLibrary = async (vidId) => {
+    const nextLib = (coachSettings.videoLibrary || []).filter((v) => v.id !== vidId);
+    await saveSettings({ ...coachSettings, videoLibrary: nextLib });
+    showToast('Video rimosso dalla videoteca.');
+  };
+
   const copyInvite = (client) => {
     const appUrl = window.location.origin;
-    const text = `Ciao ${client.name.split(' ')[0]}! Ecco il link per accedere alla tua scheda e prenotare gli allenamenti:\n${appUrl}\n\nIl tuo nome: ${client.name}\nLa tua password: ${client.password}`;
+    const text = `Ciao ${client.name.split(' ')[0]}! Ecco il link per accedere al tuo spazio Body Room Lab:\n${appUrl}\n\nNome e Cognome: ${client.name}\nPassword: ${client.password}`;
     navigator.clipboard?.writeText(text);
     setCopiedId(client.id);
     showToast('Invito WhatsApp copiato!');
@@ -1355,6 +1699,15 @@ export default function App() {
         </div>
       )}
 
+      {lightboxImg && (
+        <div
+          onClick={() => setLightboxImg(null)}
+          className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4"
+        >
+          <img src={lightboxImg} alt="Check" className="max-h-[85vh] max-w-full rounded-2xl object-contain" />
+        </div>
+      )}
+
       <header className="bg-slate-950 text-white px-5 pt-6 pb-5 rounded-b-3xl shadow-lg">
         <div className="max-w-2xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -1379,6 +1732,53 @@ export default function App() {
       <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
         {coachTab === 'agenda' && (
           <div className="space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase text-slate-500 flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 text-rose-500" /> Controllo Economico Mensile
+                </span>
+                <span className="text-[11px] text-slate-400">{clients.length} atlete</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                  <p className="text-[11px] font-semibold text-emerald-700">Incassato (Saldato)</p>
+                  <p className="text-lg font-extrabold text-emerald-900">{totalPaidAmount} €</p>
+                </div>
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                  <p className="text-[11px] font-semibold text-amber-800">Da Incassare</p>
+                  <p className="text-lg font-extrabold text-amber-950">{totalUnpaidAmount} €</p>
+                </div>
+              </div>
+
+              {clientsToCollect.length > 0 && (
+                <div className="pt-1 space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-500">Da saldare / in scadenza:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {clientsToCollect.map((c) => {
+                      const overdue = c.billing.dueDate && c.billing.dueDate < getTodayStr(0);
+                      return (
+                        <button
+                          key={c.id}
+                          onClick={() => {
+                            setActiveClientId(c.id);
+                            setCoachTab('clients');
+                          }}
+                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
+                            overdue
+                              ? 'bg-rose-50 border-rose-200 text-rose-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                          }`}
+                        >
+                          {c.name.split(' ')[0]} ({c.billing.amount} € • {formatDateIt(c.billing.dueDate).slice(0, 5)})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
               <button
                 onClick={() => {
@@ -1434,58 +1834,80 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-3">
-                {dayAppointments.map((appt) => (
-                  <div
-                    key={appt.id}
-                    className={`bg-white rounded-2xl border p-4 shadow-sm transition ${
-                      appt.status === 'completed'
-                        ? 'border-emerald-200 bg-emerald-50/30'
-                        : appt.status === 'cancelled'
-                        ? 'border-slate-200 opacity-60'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-slate-900 text-white font-bold text-sm px-3 py-2 rounded-xl">
-                          {appt.time}
+                {dayAppointments.map((appt) => {
+                  const isLate = appt.status === 'late_cancelled';
+                  const isDone = appt.status === 'completed';
+                  return (
+                    <div
+                      key={appt.id}
+                      className={`bg-white rounded-2xl border p-4 shadow-sm transition ${
+                        isDone
+                          ? 'border-emerald-200 bg-emerald-50/30'
+                          : isLate
+                          ? 'border-rose-200 bg-rose-50/40'
+                          : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="bg-slate-900 text-white font-bold text-sm px-3 py-2 rounded-xl">
+                            {appt.time}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h3 className="font-bold text-slate-900">{appt.clientName}</h3>
+                              {isLate && (
+                                <span className="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                                  Disdetta &lt;24h (Scalata)
+                                </span>
+                              )}
+                              {isDone && (
+                                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+                                  Svolta ✓
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500">{appt.workoutDay}</p>
+                          </div>
                         </div>
-                        <div>
-                          <h3 className="font-bold text-slate-900">{appt.clientName}</h3>
-                          <p className="text-xs text-slate-500">{appt.workoutDay}</p>
+                        <div className="flex items-center gap-1">
+                          {!isLate && (
+                            <button
+                              onClick={() => handleCompleteAppointmentWithConfirm(appt)}
+                              className={`p-2 rounded-lg ${
+                                isDone
+                                  ? 'text-emerald-600 bg-emerald-50'
+                                  : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'
+                              }`}
+                              title="Conferma lezione svolta e scala 1 dal pacchetto"
+                            >
+                              <CheckCircle2 className="w-5 h-5" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => deleteAppointment(appt.id)}
+                            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                            title="Elimina"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => updateAppointmentStatus(appt.id, 'completed')}
-                          className="p-2 rounded-lg text-emerald-600 hover:bg-emerald-50"
-                          title="Segna completato"
-                        >
-                          <CheckCircle2 className="w-5 h-5" />
-                        </button>
-                        <button
-                          onClick={() => deleteAppointment(appt.id)}
-                          className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                          title="Elimina"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
 
-                    <div className="mt-3 pt-3 border-t border-slate-100 flex justify-end">
-                      <button
-                        onClick={() => {
-                          setActiveClientId(appt.clientId);
-                          setCoachTab('clients');
-                        }}
-                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
-                      >
-                        <Dumbbell className="w-3.5 h-3.5" /> Apri Scheda & Aggiorna Carichi →
-                      </button>
+                      <div className="mt-3 pt-3 border-t border-slate-100 flex justify-end">
+                        <button
+                          onClick={() => {
+                            setActiveClientId(appt.clientId);
+                            setCoachTab('clients');
+                          }}
+                          className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
+                        >
+                          <Dumbbell className="w-3.5 h-3.5" /> Apri Scheda & Aggiorna Carichi →
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1521,26 +1943,31 @@ export default function App() {
 
             {activeClient && (
               <>
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="font-bold text-slate-900 text-base">{activeClient.name}</h2>
-                      <p className="text-xs text-slate-500">{activeClient.goal}</p>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Password App: <strong className="text-slate-700">{activeClient.password}</strong>
-                      </p>
+                <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+                  <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-rose-500 flex items-center justify-center font-extrabold text-base">
+                        {activeClient.name.charAt(0).toUpperCase()}
+                      </div>
+                      <div>
+                        <h2 className="font-bold text-base">{activeClient.name}</h2>
+                        <p className="text-xs text-slate-300">{activeClient.goal}</p>
+                        <p className="text-[11px] text-rose-300 mt-0.5">
+                          Password App: <strong>{activeClient.password}</strong>
+                        </p>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => copyInvite(activeClient)}
-                        className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
+                        className="bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
                       >
                         {copiedId === activeClient.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                         Invito WhatsApp
                       </button>
                       <button
                         onClick={() => handleDeleteClient(activeClient)}
-                        className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200"
+                        className="p-2 rounded-xl text-slate-300 hover:text-rose-400 bg-white/10"
                         title="Elimina Atleta"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1548,107 +1975,189 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <CreditCard className="w-4 h-4 text-rose-500" />
-                        <span className="text-xs font-bold text-slate-900">Piano Mensile & Pagamenti</span>
-                      </div>
-                      {activeBilling ? (
-                        <span
-                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                            activeBilling.paid
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : activeBillingOverdue
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {activeBilling.paid ? 'Saldato' : activeBillingOverdue ? 'Scaduto' : 'Da Saldare'}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">Non ancora impostato</span>
-                      )}
-                    </div>
-
-                    {activeBilling && (
-                      <p className="text-xs text-slate-600">
-                        <strong>{activeBilling.lessonsCount} lezioni/mese</strong> • Importo:{' '}
-                        <strong>{activeBilling.amount} €</strong> • Scadenza:{' '}
-                        <strong>{formatDateIt(activeBilling.dueDate)}</strong>
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <button
-                        onClick={() => {
-                          setBillingForm(
-                            activeBilling || {
-                              lessonsCount: 8,
-                              amount: 160,
-                              dueDate: getTodayStr(30),
-                              paid: false
-                            }
-                          );
-                          setShowBillingModal(true);
-                        }}
-                        className="text-xs font-semibold bg-slate-900 text-white px-3 py-1.5 rounded-xl"
-                      >
-                        {activeBilling ? 'Modifica Importo / Scadenza' : 'Imposta Piano Mensile'}
-                      </button>
-
-                      {activeBilling && (
-                        <>
-                          <button
-                            onClick={() => handleToggleBillingPaid(activeClient)}
-                            className={`text-xs font-semibold px-3 py-1.5 rounded-xl border ${
+                  <div className="p-4 space-y-3">
+                    <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <CreditCard className="w-4 h-4 text-rose-500" />
+                          <span className="text-xs font-bold text-slate-900">Piano Mensile & Conteggio Lezioni</span>
+                        </div>
+                        {activeBilling ? (
+                          <span
+                            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                               activeBilling.paid
-                                ? 'bg-white border-slate-200 text-slate-700'
-                                : 'bg-emerald-600 border-emerald-600 text-white'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : activeBillingOverdue
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-amber-100 text-amber-800'
                             }`}
                           >
-                            {activeBilling.paid ? 'Segna Da Saldare' : 'Segna Saldato ✓'}
-                          </button>
+                            {activeBilling.paid ? 'Saldato' : activeBillingOverdue ? 'Scaduto' : 'Da Saldare'}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Non impostato</span>
+                        )}
+                      </div>
 
-                          <button
-                            onClick={() => handleRenewNextMonth(activeClient)}
-                            className="text-xs font-semibold bg-white border border-slate-200 text-slate-700 px-3 py-1.5 rounded-xl"
-                          >
-                            +1 Mese
-                          </button>
-
-                          <button
-                            onClick={() => copyBillingReminder(activeClient)}
-                            className="text-xs font-semibold bg-white border border-slate-200 text-slate-700 px-3 py-1.5 rounded-xl flex items-center gap-1"
-                          >
-                            <Copy className="w-3 h-3" /> Promemoria
-                          </button>
-                        </>
+                      {activeBilling && (
+                        <div className="space-y-1.5">
+                          <p className="text-xs text-slate-700">
+                            Lezioni usate: <strong>{Number(activeBilling.lessonsUsed) || 0} / {activeBilling.lessonsCount}</strong> • Importo:{' '}
+                            <strong>{activeBilling.amount} €</strong> • Scadenza:{' '}
+                            <strong>{formatDateIt(activeBilling.dueDate)}</strong>
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleAdjustLessonsUsed(activeClient, -1)}
+                              className="text-[11px] font-bold bg-white border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100"
+                            >
+                              -1 Lezione
+                            </button>
+                            <button
+                              onClick={() => handleAdjustLessonsUsed(activeClient, +1)}
+                              className="text-[11px] font-bold bg-white border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100"
+                            >
+                              +1 Lezione Usata
+                            </button>
+                          </div>
+                        </div>
                       )}
+
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          onClick={() => {
+                            setBillingForm(
+                              activeBilling
+                                ? { lessonsUsed: 0, ...activeBilling }
+                                : {
+                                    lessonsCount: 8,
+                                    lessonsUsed: 0,
+                                    amount: 160,
+                                    dueDate: getTodayStr(30),
+                                    paid: false
+                                  }
+                            );
+                            setShowBillingModal(true);
+                          }}
+                          className="text-xs font-semibold bg-slate-900 text-white px-3 py-1.5 rounded-xl"
+                        >
+                          {activeBilling ? 'Modifica Piano' : 'Imposta Piano Mensile'}
+                        </button>
+
+                        {activeBilling && (
+                          <>
+                            <button
+                              onClick={() => handleToggleBillingPaid(activeClient)}
+                              className={`text-xs font-semibold px-3 py-1.5 rounded-xl border ${
+                                activeBilling.paid
+                                  ? 'bg-white border-slate-200 text-slate-700'
+                                  : 'bg-emerald-600 border-emerald-600 text-white'
+                              }`}
+                            >
+                              {activeBilling.paid ? 'Segna Da Saldare' : 'Segna Saldato ✓'}
+                            </button>
+
+                            <button
+                              onClick={() => handleRenewNextMonth(activeClient)}
+                              className="text-xs font-semibold bg-white border border-slate-200 text-slate-700 px-3 py-1.5 rounded-xl"
+                            >
+                              +1 Mese
+                            </button>
+
+                            <button
+                              onClick={() => copyBillingReminder(activeClient)}
+                              className="text-xs font-semibold bg-white border border-slate-200 text-slate-700 px-3 py-1.5 rounded-xl flex items-center gap-1"
+                            >
+                              <Copy className="w-3 h-3" /> Promemoria
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => setShowCheckInModal(true)}
+                        className="text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                      >
+                        <Camera className="w-3.5 h-3.5" /> Carica Check Foto & Misure ({(activeClient.checkIns || []).length})
+                      </button>
+                      <button
+                        onClick={() => {
+                          setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
+                          setShowArchiveModal(true);
+                        }}
+                        className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                      >
+                        <Archive className="w-3.5 h-3.5 text-rose-500" /> Archivia Scheda
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSelectedExerciseFilter('ALL');
+                          setShowCoachHistoryModal(true);
+                        }}
+                        className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                      >
+                        <History className="w-3.5 h-3.5 text-rose-500" /> Storico Carichi ({activeClientHistory.length})
+                      </button>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      onClick={() => {
-                        setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
-                        setShowArchiveModal(true);
-                      }}
-                      className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                    >
-                      <Archive className="w-3.5 h-3.5 text-rose-500" /> Archivia Scheda Attuale
-                    </button>
-                    <button
-                      onClick={() => {
-                        setSelectedExerciseFilter('ALL');
-                        setShowCoachHistoryModal(true);
-                      }}
-                      className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                    >
-                      <History className="w-3.5 h-3.5 text-rose-500" /> Storico Carichi ({activeClientHistory.length})
-                    </button>
-                  </div>
                 </div>
+
+                {(activeClient.checkIns || []).length > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-xs uppercase text-slate-500 flex items-center gap-1.5">
+                        <Ruler className="w-4 h-4 text-rose-500" /> Check Foto & Misure Salvati ({activeClient.checkIns.length})
+                      </h3>
+                    </div>
+                    <div className="space-y-2.5">
+                      {activeClient.checkIns.map((chk) => (
+                        <div key={chk.id} className="bg-slate-50 rounded-xl p-3 border border-slate-200/80 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-900">
+                              {formatDateIt(chk.date)} {chk.weightKg ? `• ${chk.weightKg} kg` : ''}
+                            </span>
+                            <button
+                              onClick={() => handleDeleteCheckIn(activeClient, chk.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1"
+                              title="Elimina check"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          {(chk.waistCm || chk.hipsCm || chk.thighCm) && (
+                            <p className="text-[11px] text-slate-600">
+                              {chk.waistCm ? `Vita: ${chk.waistCm}cm  ` : ''}
+                              {chk.hipsCm ? `Fianchi: ${chk.hipsCm}cm  ` : ''}
+                              {chk.thighCm ? `Coscia: ${chk.thighCm}cm` : ''}
+                            </p>
+                          )}
+                          {(chk.photoFront || chk.photoSide) && (
+                            <div className="grid grid-cols-2 gap-2">
+                              {chk.photoFront && (
+                                <img
+                                  src={chk.photoFront}
+                                  alt="Fronte"
+                                  onClick={() => setLightboxImg(chk.photoFront)}
+                                  className="w-full h-36 object-cover rounded-lg border border-slate-200 cursor-pointer"
+                                />
+                              )}
+                              {chk.photoSide && (
+                                <img
+                                  src={chk.photoSide}
+                                  alt="Profilo"
+                                  onClick={() => setLightboxImg(chk.photoSide)}
+                                  className="w-full h-36 object-cover rounded-lg border border-slate-200 cursor-pointer"
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {(activeClient.workouts || []).map((w) => (
                   <div key={w.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1685,11 +2194,24 @@ export default function App() {
                     <div className="divide-y divide-slate-100">
                       {w.exercises.map((ex) => {
                         const seriesArr = normalizeSetReps(ex);
+                        const videoLink = findVideoForExercise(ex);
                         return (
                           <div key={ex.id} className="p-4 space-y-3">
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <p className="font-bold text-sm text-slate-900">{ex.name}</p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-bold text-sm text-slate-900">{ex.name}</p>
+                                  {videoLink && (
+                                    <a
+                                      href={videoLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 px-2 py-0.5 rounded-full"
+                                    >
+                                      <Play className="w-3 h-3 fill-rose-600" /> Video
+                                    </a>
+                                  )}
+                                </div>
                                 <p className="text-xs text-slate-500">
                                   Target: {ex.sets} × {ex.reps} • Rec. {ex.rest}
                                 </p>
@@ -1841,6 +2363,110 @@ export default function App() {
           </div>
         )}
 
+        {coachTab === 'videos' && (
+          <div className="space-y-4">
+            <form onSubmit={handleAddVideoToLibrary} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div>
+                <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                  <Video className="w-4 h-4 text-rose-500" /> Videoteca Esecuzioni (YouTube)
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Salva qui i link YouTube (es. <em>Non in elenco</em>) con il nome dell'esercizio: quando scrivi lo stesso esercizio nella scheda di un'atleta, il tasto <strong>▶ Video</strong> compare in automatico!
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  required
+                  placeholder="Nome esercizio (es. Hip Thrust Bilanciere)"
+                  value={videoForm.title}
+                  onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+                <select
+                  value={videoForm.category}
+                  onChange={(e) => setVideoForm({ ...videoForm, category: e.target.value })}
+                  className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+                >
+                  <option>Glutei & Gambe</option>
+                  <option>Dorso & Spalle</option>
+                  <option>Petto & Braccia</option>
+                  <option>Core & Addome</option>
+                  <option>Mobilità & Riscaldamento</option>
+                </select>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  required
+                  type="url"
+                  placeholder="Incolla link YouTube (https://youtu.be/...)"
+                  value={videoForm.url}
+                  onChange={(e) => setVideoForm({ ...videoForm, url: e.target.value })}
+                  className="flex-1 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold px-4 rounded-xl shrink-0"
+                >
+                  Salva Video
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-xs uppercase text-slate-500">
+                  Video Salvati ({(coachSettings.videoLibrary || []).length})
+                </h3>
+                <input
+                  type="text"
+                  placeholder="Cerca esercizio..."
+                  value={videoSearch}
+                  onChange={(e) => setVideoSearch(e.target.value)}
+                  className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs w-44"
+                />
+              </div>
+
+              {(coachSettings.videoLibrary || []).length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  Nessun video ancora salvato. Aggiungi il primo link YouTube qui sopra!
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {(coachSettings.videoLibrary || [])
+                    .filter((v) => v.title.toLowerCase().includes(videoSearch.toLowerCase()))
+                    .map((v) => (
+                      <div key={v.id} className="py-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">{v.title}</p>
+                          <p className="text-[11px] text-slate-400">{v.category}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={v.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg flex items-center gap-1"
+                          >
+                            <Play className="w-3 h-3 fill-rose-600" /> Apri
+                          </a>
+                          <button
+                            onClick={() => handleDeleteVideoFromLibrary(v.id)}
+                            className="p-1.5 text-slate-300 hover:text-rose-600"
+                            title="Elimina video"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {coachTab === 'settings' && (
           <div className="space-y-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
@@ -1935,28 +2561,37 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-6 py-2.5 flex justify-around items-center z-40">
+      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-3 py-2.5 flex justify-around items-center z-40">
         <button
           onClick={() => setCoachTab('agenda')}
-          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
             coachTab === 'agenda' ? 'text-rose-600' : 'text-slate-400'
           }`}
         >
           <CalendarIcon className="w-5 h-5" />
-          Agenda
+          Agenda & Cassa
         </button>
         <button
           onClick={() => setCoachTab('clients')}
-          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
             coachTab === 'clients' ? 'text-rose-600' : 'text-slate-400'
           }`}
         >
           <Users className="w-5 h-5" />
-          Atlete & Schede
+          Atlete
+        </button>
+        <button
+          onClick={() => setCoachTab('videos')}
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
+            coachTab === 'videos' ? 'text-rose-600' : 'text-slate-400'
+          }`}
+        >
+          <Video className="w-5 h-5" />
+          Video
         </button>
         <button
           onClick={() => setCoachTab('settings')}
-          className={`flex flex-col items-center gap-1 text-xs font-semibold ${
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
             coachTab === 'settings' ? 'text-rose-600' : 'text-slate-400'
           }`}
         >
@@ -1965,30 +2600,161 @@ export default function App() {
         </button>
       </nav>
 
+      {showCheckInModal && activeClient && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveCheckIn} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3.5 max-h-[90vh] overflow-y-auto">
+            <div>
+              <h3 className="font-bold text-lg text-slate-900">Check Foto & Misure — {activeClient.name}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Carica le foto fronte/profilo e le misure: l'atleta potrà vederle nella sezione Progressi.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Data Check</label>
+                <input
+                  type="date"
+                  required
+                  value={checkInForm.date}
+                  onChange={(e) => setCheckInForm({ ...checkInForm, date: e.target.value })}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Peso (kg)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  placeholder="Es. 58.5"
+                  value={checkInForm.weightKg}
+                  onChange={(e) => setCheckInForm({ ...checkInForm, weightKg: e.target.value })}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Vita (cm)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  placeholder="66"
+                  value={checkInForm.waistCm}
+                  onChange={(e) => setCheckInForm({ ...checkInForm, waistCm: e.target.value })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Fianchi (cm)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  placeholder="96"
+                  value={checkInForm.hipsCm}
+                  onChange={(e) => setCheckInForm({ ...checkInForm, hipsCm: e.target.value })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Coscia (cm)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  placeholder="55"
+                  value={checkInForm.thighCm}
+                  onChange={(e) => setCheckInForm({ ...checkInForm, thighCm: e.target.value })}
+                  className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="border border-dashed border-slate-300 rounded-xl p-2.5 text-center">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Foto Frontale</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handlePhotoUpload('photoFront', e.target.files?.[0])}
+                  className="text-[10px] w-full"
+                />
+                {checkInForm.photoFront && (
+                  <img src={checkInForm.photoFront} alt="Anteprima" className="mt-2 h-24 w-full object-cover rounded-lg" />
+                )}
+              </div>
+              <div className="border border-dashed border-slate-300 rounded-xl p-2.5 text-center">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Foto Profilo / Retro</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handlePhotoUpload('photoSide', e.target.files?.[0])}
+                  className="text-[10px] w-full"
+                />
+                {checkInForm.photoSide && (
+                  <img src={checkInForm.photoSide} alt="Anteprima" className="mt-2 h-24 w-full object-cover rounded-lg" />
+                )}
+              </div>
+            </div>
+
+            <input
+              placeholder="Commento coach (es. Ottima ricomposizione su fianchi e glutei)"
+              value={checkInForm.note}
+              onChange={(e) => setCheckInForm({ ...checkInForm, note: e.target.value })}
+              className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs"
+            />
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowCheckInModal(false)} className="px-4 py-2 text-sm text-slate-500">
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingPhoto}
+                className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl disabled:opacity-50"
+              >
+                {uploadingPhoto ? 'Ottimizzazione...' : 'Salva Check'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {showBillingModal && activeClient && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <form onSubmit={handleSaveBilling} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
             <div>
               <h3 className="font-bold text-lg text-slate-900">Piano Mensile — {activeClient.name}</h3>
               <p className="text-xs text-slate-500 mt-1">
-                L'atleta vedrà subito importo, numero lezioni, scadenza e stato pagamento nella sua app.
+                Imposta pacchetto lezioni, lezioni già svolte, importo e scadenza.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Lezioni / mese</label>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tot. Lezioni</label>
                 <input
                   type="number"
                   min="1"
                   required
                   value={billingForm.lessonsCount}
                   onChange={(e) => setBillingForm({ ...billingForm, lessonsCount: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Importo (€)</label>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Già Usate</label>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={billingForm.lessonsUsed ?? 0}
+                  onChange={(e) => setBillingForm({ ...billingForm, lessonsUsed: e.target.value })}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Importo (€)</label>
                 <input
                   type="number"
                   min="0"
@@ -1996,7 +2762,7 @@ export default function App() {
                   required
                   value={billingForm.amount}
                   onChange={(e) => setBillingForm({ ...billingForm, amount: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm"
                 />
               </div>
             </div>
@@ -2040,7 +2806,7 @@ export default function App() {
             <div>
               <h3 className="font-bold text-lg text-slate-900">Archivia Scheda Attuale</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Salva una copia completa della scheda attuale di <strong>{activeClient.name}</strong> nello storico, così lei potrà rileggerla anche quando le assegnerai la nuova scheda.
+                Salva una copia completa della scheda attuale di <strong>{activeClient.name}</strong> nello storico.
               </p>
             </div>
             <input
@@ -2086,7 +2852,7 @@ export default function App() {
             <div className="overflow-y-auto space-y-2 pr-1 flex-1">
               {activeClientHistory.length === 0 ? (
                 <p className="text-xs text-slate-500 py-4 text-center">
-                  Nessun carico ancora salvato. Premi "Salva Sessione & Aggiorna Storico Carichi" sotto una scheda per registrare i dati.
+                  Nessun carico ancora salvato.
                 </p>
               ) : (
                 activeClientHistory
@@ -2312,6 +3078,13 @@ export default function App() {
               onChange={(e) => setNewExForm({ ...newExForm, note: e.target.value })}
               className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
             />
+            <input
+              type="url"
+              placeholder="Link video YouTube specifico (opzionale)"
+              value={newExForm.videoUrl}
+              onChange={(e) => setNewExForm({ ...newExForm, videoUrl: e.target.value })}
+              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowAddExerciseModal(null)} className="px-4 py-2 text-sm text-slate-500">
                 Annulla
@@ -2325,4 +3098,4 @@ export default function App() {
       )}
     </div>
   );
-} 
+}

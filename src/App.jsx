@@ -232,6 +232,42 @@ const parseExerciseLine = (rawLine, idx) => {
   };
 };
 
+function BRLMonogramLogo({ className = "w-16 h-16" }) {
+  return (
+    <svg 
+      viewBox="0 0 100 100" 
+      className={`${className} text-amber-400`}
+      fill="none" 
+      stroke="currentColor" 
+      strokeWidth="2.5" 
+      strokeLinecap="round" 
+      strokeLinejoin="round"
+    >
+      <path d="M 12 50 L 17 50" strokeWidth="2" stroke="currentColor" opacity="0.6"/>
+      <rect x="17" y="42" width="2" height="16" rx="0.5" fill="currentColor" opacity="0.8"/>
+      <rect x="21" y="38" width="2" height="24" rx="0.5" fill="currentColor"/>
+      
+      <path d="M 23 50 L 32 50" strokeWidth="3" stroke="currentColor"/>
+      
+      <path d="M 33 26 L 53 26" strokeWidth="4" />
+      <path d="M 33 26 L 33 74" strokeWidth="4" />
+      <path d="M 33 74 L 54 74" strokeWidth="4" />
+      
+      <path d="M 33 46 L 50 46 C 58 46, 58 26, 50 26" strokeWidth="4" />
+      
+      <path d="M 46 46 L 58 74" strokeWidth="4" />
+      
+      <path d="M 42 74 C 58 74, 66 74, 62 48" strokeWidth="3.5" opacity="0.9"/>
+      <path d="M 50 48 L 57 48" strokeWidth="3" />
+      
+      <path d="M 68 50 L 77 50" strokeWidth="3" stroke="currentColor"/>
+      <rect x="77" y="38" width="2" height="24" rx="0.5" fill="currentColor"/>
+      <rect x="81" y="42" width="2" height="16" rx="0.5" fill="currentColor" opacity="0.8"/>
+      <path d="M 83 50 L 88 50" strokeWidth="2" stroke="currentColor" opacity="0.6"/>
+    </svg>
+  );
+}
+
 export default function App() {
   const [userReady, setUserReady] = useState(!isFirebaseConfigured);
   const [session, setSession] = useState(() => {
@@ -539,7 +575,7 @@ export default function App() {
       photoBack: ''
     });
     setShowCheckInModal(false);
-    showToast('Check foto (Fronte, Profilo, Posteriore) e misure salvato!');
+    showToast('Check foto (Fronte, Profilo, Retro) e misure salvato!');
   };
 
   const handleDeleteCheckIn = async (clientObj, checkId) => {
@@ -778,9 +814,7 @@ export default function App() {
       <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 flex flex-col justify-between p-5">
         <div className="max-w-md w-full mx-auto pt-10">
           <div className="flex flex-col items-center text-center mb-8">
-            <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-600 flex items-center justify-center shadow-2xl shadow-amber-500/25 mb-4">
-              <Dumbbell className="w-8 h-8 text-zinc-950" />
-            </div>
+            <BRLMonogramLogo className="w-24 h-24 mb-3 drop-shadow-[0_4px_12px_rgba(245,158,11,0.25)]" />
             <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-amber-400 mb-1">
               Boutique Personal Training
             </span>
@@ -855,7 +889,7 @@ export default function App() {
       </div>
     );
   }
-  const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
+ const maxPerSlot = Number(coachSettings.maxAthletesPerSlot) || 2;
 
   if (session.role === 'client') {
     const me = clients.find((c) => c.id === session.clientId) || clients[0];
@@ -947,9 +981,7 @@ export default function App() {
 
         <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
           <div className="max-w-lg mx-auto flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-extrabold text-lg shadow-lg shadow-amber-500/20">
-              {me.name.charAt(0).toUpperCase()}
-            </div>
+            <BRLMonogramLogo className="w-11 h-11 shrink-0 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.15)]" />
             <div>
               <p className="text-[10px] text-amber-400 font-bold uppercase tracking-[0.22em]">Body Room Lab</p>
               <h1 className="text-xl font-extrabold tracking-tight text-white">Ciao, {me.name.split(' ')[0]}</h1>
@@ -1038,7 +1070,7 @@ export default function App() {
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full hover:bg-amber-500/25"
                                   >
-                                    <Play className="w-3 h-3 fill-amber-400" /> Video
+                                    <Play className="w-3.5 h-3.5 fill-amber-400" /> Video
                                   </a>
                                 )}
                               </div>
@@ -1239,7 +1271,7 @@ export default function App() {
                               ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                               : blocked
                               ? 'bg-zinc-950/60 border-zinc-900 text-zinc-600 cursor-not-allowed line-through'
-                              : 'bg-zinc-900 border-zinc-800 text-white hover:border-amber-400 hover:text-amber-400 shadow'
+                              : 'bg-zinc-900 border-zinc-800 text-white hover:border-amber-400 hover:text-amber-400 shadow shadow-amber-400/5'
                           }`}
                         >
                           {slot}
@@ -1378,7 +1410,7 @@ export default function App() {
                   onClick={handleLogout}
                   className="text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900 border border-zinc-800 px-4 py-2.5 rounded-xl flex items-center gap-2"
                 >
-                  <LogOut className="w-4 h-4" /> Disconnetti Profilo
+                  <LogOut className="w-4 h-4 text-zinc-400" /> Disconnetti Profilo
                 </button>
               </div>
             </div>
@@ -1719,9 +1751,7 @@ export default function App() {
       <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
         <div className="max-w-2xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20">
-              <Dumbbell className="w-6 h-6 text-zinc-950" />
-            </div>
+            <BRLMonogramLogo className="w-11 h-11 shrink-0 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.15)]" />
             <div>
               <h1 className="text-lg font-extrabold tracking-tight text-white">Body Room Lab</h1>
               <p className="text-[11px] text-amber-400 font-semibold flex items-center gap-1">
@@ -1825,7 +1855,7 @@ export default function App() {
                 }}
                 className="bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 text-xs font-extrabold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20"
               >
-                <Plus className="w-4 h-4" /> Nuovo Appuntamento
+                <Plus className="w-4 h-4 text-zinc-950" /> Nuovo Appuntamento
               </button>
             </div>
 
@@ -2083,7 +2113,7 @@ export default function App() {
                         onClick={() => setShowCheckInModal(true)}
                         className="text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
-                        <Camera className="w-3.5 h-3.5" /> Check Foto 360° & Misure ({(activeClient.checkIns || []).length})
+                        <Camera className="w-3.5 h-3.5 animate-pulse" /> Check Foto 360° & Misure ({(activeClient.checkIns || []).length})
                       </button>
                       <button
                         onClick={() => {
@@ -2224,7 +2254,7 @@ export default function App() {
                                       href={videoLink}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full"
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full"
                                     >
                                       <Play className="w-3 h-3 fill-amber-400" /> Video
                                     </a>
@@ -2316,7 +2346,7 @@ export default function App() {
                 {(activeClient.archivedWorkouts || []).length > 0 && (
                   <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
                     <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
-                      <Archive className="w-4 h-4" />
+                      <Archive className="w-4 h-4 text-amber-400" />
                       Schede Archiviate di {activeClient.name} ({activeClient.archivedWorkouts.length})
                     </h3>
                     <div className="divide-y divide-zinc-800">
@@ -2357,7 +2387,7 @@ export default function App() {
                                   <div key={aw.id}>
                                     <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
                                     <ul className="space-y-1">
-                                      {(aw.exercises || []).map((aex) => (
+                                      {(arch.exercises || []).map((aex) => (
                                         <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
                                           <span>
                                             • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
@@ -2470,7 +2500,7 @@ export default function App() {
                             <Play className="w-3 h-3 fill-amber-400" /> Apri
                           </a>
                           <button
-                            onClick={() => handleDeleteVideoFromLibrary(v.id)}
+                            onClick={() => handleDeleteVideoFromLibrary(vidId => handleDeleteVideoFromLibrary(v.id))}
                             className="p-1.5 text-zinc-500 hover:text-rose-400"
                             title="Elimina video"
                           >
@@ -2565,7 +2595,7 @@ export default function App() {
                   type="text"
                   value={coachSettings.coachPassword}
                   onChange={(e) => saveSettings({ ...coachSettings, coachPassword: e.target.value })}
-                  className="flex-1 bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
+                  className="flex-1 bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
                 />
                 <button
                   onClick={() => showToast('Password aggiornata!')}
@@ -2574,12 +2604,12 @@ export default function App() {
                   Salva
                 </button>
               </div>
-              <div className="pt-2 border-t border-zinc-800">
+              <div className="pt-2 border-t border-zinc-850">
                 <button
                   onClick={handleLogout}
                   className="w-full py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-2"
                 >
-                  <LogOut className="w-4 h-4" /> Esci dalla Console Coach
+                  <LogOut className="w-4 h-4 text-zinc-400" /> Esci dalla Console Coach
                 </button>
               </div>
             </div>
@@ -2812,7 +2842,7 @@ export default function App() {
                 required
                 value={billingForm.dueDate}
                 onChange={(e) => setBillingForm({ ...billingForm, dueDate: e.target.value })}
-                className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+                className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm font-semibold"
               />
             </div>
 
@@ -2821,7 +2851,7 @@ export default function App() {
                 type="checkbox"
                 checked={billingForm.paid}
                 onChange={(e) => setBillingForm({ ...billingForm, paid: e.target.checked })}
-                className="rounded text-amber-400"
+                className="rounded text-amber-400 focus:ring-amber-500"
               />
               Pagamento già saldato per questo mese
             </label>
@@ -2879,7 +2909,7 @@ export default function App() {
             <select
               value={selectedExerciseFilter}
               onChange={(e) => setSelectedExerciseFilter(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs font-semibold"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs font-semibold focus:outline-none"
             >
               <option value="ALL">Tutti gli esercizi ({activeClientHistory.length} registrazioni)</option>
               {activeClientExerciseNames.map((name) => (
@@ -2983,7 +3013,7 @@ export default function App() {
               placeholder="Nome giorno (es. Giorno B — Upper & Core)"
               value={newDayName}
               onChange={(e) => setNewDayName(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowAddDayModal(false)} className="px-4 py-2 text-sm text-zinc-400">
@@ -3006,20 +3036,20 @@ export default function App() {
               placeholder="Nome e Cognome (es. Chiara Verdi)"
               value={newClientForm.name}
               onChange={(e) => setNewClientForm({ ...newClientForm, name: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
             <input
               required
               placeholder="Password personale (es. chiara123)"
               value={newClientForm.password}
               onChange={(e) => setNewClientForm({ ...newClientForm, password: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
             <input
               placeholder="Obiettivo (es. Glutei & Tonificazione)"
               value={newClientForm.goal}
               onChange={(e) => setNewClientForm({ ...newClientForm, goal: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -3044,7 +3074,7 @@ export default function App() {
             <select
               value={newApptForm.clientId}
               onChange={(e) => setNewApptForm({ ...newApptForm, clientId: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none"
             >
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -3086,20 +3116,20 @@ export default function App() {
               placeholder="Nome esercizio (es. Hip Thrust)"
               value={newExForm.name}
               onChange={(e) => setNewExForm({ ...newExForm, name: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
             <div className="grid grid-cols-3 gap-2">
               <input
                 placeholder="Serie (4)"
                 value={newExForm.sets}
                 onChange={(e) => setNewExForm({ ...newExForm, sets: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
               />
               <input
                 placeholder="Rip (10-12)"
                 value={newExForm.reps}
                 onChange={(e) => setNewExForm({ ...newExForm, reps: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
               />
               <input
                 type="number"
@@ -3107,21 +3137,21 @@ export default function App() {
                 placeholder="Kg"
                 value={newExForm.weight}
                 onChange={(e) => setNewExForm({ ...newExForm, weight: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
               />
             </div>
             <input
               placeholder="Note tecniche (opzionale)"
               value={newExForm.note}
               onChange={(e) => setNewExForm({ ...newExForm, note: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
             />
             <input
               type="url"
               placeholder="Link video YouTube specifico (opzionale)"
               value={newExForm.videoUrl}
               onChange={(e) => setNewExForm({ ...newExForm, videoUrl: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setShowAddExerciseModal(null)} className="px-4 py-2 text-sm text-zinc-400">
@@ -3136,4 +3166,4 @@ export default function App() {
       )}
     </div>
   );
-}
+} 

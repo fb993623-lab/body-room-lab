@@ -27,7 +27,6 @@ import {
   Trash2,
   Award,
   Settings,
-  UserCheck,
   ShieldCheck,
   ClipboardPaste,
   Archive,
@@ -38,9 +37,9 @@ import {
   Video,
   Camera,
   Wallet,
-  AlertTriangle,
   Play,
-  Ruler
+  Ruler,
+  Sparkles
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -56,6 +55,13 @@ if (isFirebaseConfigured) {
 }
 
 const APP_ID = 'body-room-lab-v1';
+
+const GYM_BG_STYLE = {
+  backgroundColor: '#09090b',
+  backgroundImage:
+    'radial-gradient(circle at 85% 0%, rgba(245, 158, 11, 0.14), transparent 42%), radial-gradient(circle at 10% 95%, rgba(217, 119, 6, 0.10), transparent 45%), linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px)',
+  backgroundSize: '100% 100%, 100% 100%, 28px 28px, 28px 28px'
+};
 
 const getTodayStr = (offsetDays = 0) => {
   const d = new Date();
@@ -144,7 +150,7 @@ const normalizeSetReps = (ex) => {
   return Array.from({ length: count }, (_, i) => (existing[i] !== undefined ? existing[i] : ''));
 };
 
-const compressImageFile = (file, maxWidth = 650, quality = 0.68) =>
+const compressImageFile = (file, maxWidth = 520, quality = 0.62) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -306,7 +312,8 @@ export default function App() {
     thighCm: '',
     note: '',
     photoFront: '',
-    photoSide: ''
+    photoSide: '',
+    photoBack: ''
   });
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [lightboxImg, setLightboxImg] = useState(null);
@@ -515,7 +522,8 @@ export default function App() {
       thighCm: checkInForm.thighCm,
       note: checkInForm.note.trim(),
       photoFront: checkInForm.photoFront,
-      photoSide: checkInForm.photoSide
+      photoSide: checkInForm.photoSide,
+      photoBack: checkInForm.photoBack
     };
     const nextChecks = [entry, ...(activeClient.checkIns || [])];
     await saveClientData({ ...activeClient, checkIns: nextChecks });
@@ -527,10 +535,11 @@ export default function App() {
       thighCm: '',
       note: '',
       photoFront: '',
-      photoSide: ''
+      photoSide: '',
+      photoBack: ''
     });
     setShowCheckInModal(false);
-    showToast('Check foto e misure salvato nella scheda atleta!');
+    showToast('Check foto (Fronte, Profilo, Posteriore) e misure salvato!');
   };
 
   const handleDeleteCheckIn = async (clientObj, checkId) => {
@@ -734,7 +743,7 @@ export default function App() {
         localStorage.setItem('fitcoach_session', JSON.stringify(s));
         setPasswordInput('');
       } else {
-        setLoginError('Password Coach non corretta.');
+        setLoginError('Password Staff non corretta.');
       }
     } else {
       const typedName = nameInput.trim().toLowerCase();
@@ -760,72 +769,60 @@ export default function App() {
 
   const handleLogout = () => {
     setSession(null);
+    setLoginRole('client');
     localStorage.removeItem('fitcoach_session');
   };
 
   if (!session) {
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-5">
-        <div className="max-w-md w-full mx-auto pt-6">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500 flex items-center justify-center shadow-lg shadow-rose-500/30">
-              <Dumbbell className="w-7 h-7 text-white" />
+      <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 flex flex-col justify-between p-5">
+        <div className="max-w-md w-full mx-auto pt-10">
+          <div className="flex flex-col items-center text-center mb-8">
+            <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-600 flex items-center justify-center shadow-2xl shadow-amber-500/25 mb-4">
+              <Dumbbell className="w-8 h-8 text-zinc-950" />
             </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight">Body Room Lab</h1>
-              <p className="text-xs text-slate-400">Personal Training & Coaching Privato</p>
-            </div>
+            <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-amber-400 mb-1">
+              Boutique Personal Training
+            </span>
+            <h1 className="text-3xl font-extrabold tracking-tight text-white">Body Room Lab</h1>
+            <p className="text-xs text-zinc-400 mt-1">
+              {loginRole === 'coach' ? 'Console Riservata Personal Trainer' : 'Area Privata Atlete & Prenotazioni'}
+            </p>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl">
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-2xl mb-6">
-              <button
-                type="button"
-                onClick={() => { setLoginRole('client'); setLoginError(''); }}
-                className={`py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 ${
-                  loginRole === 'client' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <UserCheck className="w-4 h-4" /> Sono un'Atleta
-              </button>
-              <button
-                type="button"
-                onClick={() => { setLoginRole('coach'); setLoginError(''); }}
-                className={`py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 ${
-                  loginRole === 'coach' ? 'bg-rose-500 text-white shadow' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" /> Area Coach
-              </button>
-            </div>
-
+          <div className="bg-zinc-900/90 backdrop-blur-md border border-zinc-800/90 rounded-3xl p-6 shadow-2xl">
             <form onSubmit={handleLogin} className="space-y-4">
-              {loginRole === 'client' && (
+              {loginRole === 'client' ? (
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Nome e Cognome</label>
+                  <label className="block text-xs font-semibold text-zinc-400 mb-1.5">Nome e Cognome</label>
                   <input
                     type="text"
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
                     placeholder="Es. Giulia Bianchi"
                     autoCapitalize="words"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-rose-500"
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3.5 text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
                   />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-amber-400 text-xs font-bold bg-amber-500/10 border border-amber-500/20 px-3.5 py-2.5 rounded-xl">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  Accesso Amministratore Studio
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  {loginRole === 'coach' ? 'Password Amministratore' : 'La tua Password Personale'}
+                <label className="block text-xs font-semibold text-zinc-400 mb-1.5">
+                  {loginRole === 'coach' ? 'Password Coach' : 'La tua Password Personale'}
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+                  <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-4" />
                   <input
                     type="password"
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder={loginRole === 'coach' ? 'Password Coach' : 'La tua password'}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-white focus:outline-none focus:border-rose-500"
+                    placeholder="••••••••"
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-10 pr-4 py-3.5 text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
                   />
                 </div>
               </div>
@@ -834,17 +831,27 @@ export default function App() {
 
               <button
                 type="submit"
-                className="w-full bg-rose-500 hover:bg-rose-600 active:scale-[0.99] text-white font-semibold py-3.5 rounded-xl shadow-lg shadow-rose-500/25 transition"
+                className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 active:scale-[0.99] text-zinc-950 font-extrabold py-3.5 rounded-xl shadow-lg shadow-amber-500/20 transition"
               >
-                Entra nel tuo Spazio
+                {loginRole === 'coach' ? 'Apri Console Coach' : 'Entra nel tuo Spazio'}
               </button>
             </form>
           </div>
         </div>
 
-        <p className="text-center text-[11px] text-slate-500 py-4">
-          Accesso riservato — Body Room Lab
-        </p>
+        <div className="text-center py-4 space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              setLoginRole(loginRole === 'client' ? 'coach' : 'client');
+              setLoginError('');
+              setPasswordInput('');
+            }}
+            className="text-[11px] text-zinc-500 hover:text-amber-400 transition underline underline-offset-4"
+          >
+            {loginRole === 'client' ? 'Accesso Staff / Coach' : '← Torna ad Accesso Atlete'}
+          </button>
+        </div>
       </div>
     );
   }
@@ -921,10 +928,10 @@ export default function App() {
     };
 
     return (
-      <div className="min-h-screen bg-slate-50 pb-24">
+      <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 pb-24">
         {toast && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-zinc-900 border border-amber-500/40 text-white text-sm px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-amber-400" />
             {toast}
           </div>
         )}
@@ -932,77 +939,52 @@ export default function App() {
         {lightboxImg && (
           <div
             onClick={() => setLightboxImg(null)}
-            className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 bg-black/95 z-50 flex items-center justify-center p-4"
           >
-            <img src={lightboxImg} alt="Check" className="max-h-[85vh] max-w-full rounded-2xl object-contain" />
+            <img src={lightboxImg} alt="Check" className="max-h-[85vh] max-w-full rounded-2xl object-contain border border-zinc-800" />
           </div>
         )}
 
-        <header className="bg-gradient-to-br from-slate-950 via-slate-900 to-rose-950 text-white px-5 pt-6 pb-6 rounded-b-3xl shadow-xl">
-          <div className="max-w-lg mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-400 flex items-center justify-center font-extrabold text-lg shadow-lg shadow-rose-500/30">
-                {me.name.charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <p className="text-[11px] text-rose-300 font-bold uppercase tracking-wider">Body Room Lab</p>
-                <h1 className="text-xl font-extrabold tracking-tight">Ciao, {me.name.split(' ')[0]}!</h1>
-                <p className="text-xs text-slate-300 mt-0.5">{me.goal}</p>
-              </div>
+        <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
+          <div className="max-w-lg mx-auto flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-extrabold text-lg shadow-lg shadow-amber-500/20">
+              {me.name.charAt(0).toUpperCase()}
             </div>
-            <button
-              onClick={handleLogout}
-              className="p-2.5 rounded-xl bg-white/10 text-slate-200 hover:bg-white/20"
-              title="Esci"
-            >
-              <LogOut className="w-5 h-5" />
-            </button>
+            <div>
+              <p className="text-[10px] text-amber-400 font-bold uppercase tracking-[0.22em]">Body Room Lab</p>
+              <h1 className="text-xl font-extrabold tracking-tight text-white">Ciao, {me.name.split(' ')[0]}</h1>
+              <p className="text-xs text-zinc-400 mt-0.5">{me.goal}</p>
+            </div>
           </div>
         </header>
 
         <main className="max-w-lg mx-auto px-4 pt-5 space-y-5">
           {billing && (billing.amount > 0 || lessonsTotal > 0) && (
-            <div
-              className={`rounded-2xl border p-4 shadow-sm space-y-2.5 ${
-                billing.paid
-                  ? 'bg-emerald-50/80 border-emerald-200'
-                  : isOverdue
-                  ? 'bg-rose-50 border-rose-300'
-                  : 'bg-amber-50/80 border-amber-200'
-              }`}
-            >
+            <div className="rounded-2xl bg-zinc-900/90 border border-zinc-800 p-4 shadow-lg space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div
-                    className={`p-2.5 rounded-xl shrink-0 ${
-                      billing.paid
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : isOverdue
-                        ? 'bg-rose-100 text-rose-700'
-                        : 'bg-amber-100 text-amber-700'
-                    }`}
-                  >
+                  <div className="p-2.5 rounded-xl shrink-0 bg-amber-500/15 border border-amber-500/30 text-amber-400">
                     <CreditCard className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-extrabold text-slate-900">
+                    <p className="text-xs font-extrabold text-white">
                       Pacchetto Mensile • {billing.amount} €
                     </p>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      Lezioni: <strong>{lessonsUsed} usate</strong> su {lessonsTotal} (restanti <strong>{lessonsRemaining}</strong>)
+                    <p className="text-[11px] text-zinc-300 mt-0.5">
+                      Lezioni: <strong className="text-amber-400">{lessonsUsed} usate</strong> su {lessonsTotal} (restanti <strong>{lessonsRemaining}</strong>)
                     </p>
-                    <p className="text-[11px] text-slate-600">
-                      Scadenza: <strong>{formatDateIt(billing.dueDate)}</strong>
+                    <p className="text-[11px] text-zinc-400">
+                      Scadenza: <strong className="text-zinc-200">{formatDateIt(billing.dueDate)}</strong>
                     </p>
                   </div>
                 </div>
                 <span
                   className={`shrink-0 text-[11px] font-extrabold px-3 py-1.5 rounded-full ${
                     billing.paid
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                       : isOverdue
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-amber-500 text-white'
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                   }`}
                 >
                   {billing.paid ? 'Saldato' : isOverdue ? 'Scaduto' : 'Da Saldare'}
@@ -1010,9 +992,9 @@ export default function App() {
               </div>
 
               {lessonsTotal > 0 && (
-                <div className="w-full bg-white/80 h-2 rounded-full overflow-hidden border border-black/5">
+                <div className="w-full bg-zinc-950 h-2 rounded-full overflow-hidden border border-zinc-800">
                   <div
-                    className="bg-rose-500 h-full transition-all"
+                    className="bg-gradient-to-r from-amber-400 to-amber-500 h-full transition-all"
                     style={{ width: `${Math.min(100, Math.round((lessonsUsed / lessonsTotal) * 100))}%` }}
                   />
                 </div>
@@ -1023,23 +1005,23 @@ export default function App() {
           {clientTab === 'workout' && (
             <div className="space-y-4">
               {me.notes && (
-                <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3.5 text-xs text-rose-900">
-                  <span className="font-bold">Nota del Coach:</span> {me.notes}
+                <div className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-3.5 text-xs text-amber-200">
+                  <span className="font-bold text-amber-400">Nota del Coach:</span> {me.notes}
                 </div>
               )}
 
               {(me.workouts || []).map((w) => (
-                <div key={w.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
-                    <h2 className="font-bold text-sm">{w.dayName}</h2>
+                <div key={w.id} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 shadow-xl overflow-hidden">
+                  <div className="bg-zinc-950 border-b border-zinc-800 px-4 py-3.5 flex items-center justify-between">
+                    <h2 className="font-bold text-sm text-white">{w.dayName}</h2>
                     <button
                       onClick={() => handleCompleteSelfWorkout(w)}
-                      className="text-xs bg-rose-500 hover:bg-rose-600 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+                      className="text-xs bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 px-3 py-1.5 rounded-lg font-extrabold flex items-center gap-1"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" /> Ho Finito
                     </button>
                   </div>
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-zinc-800/80">
                     {w.exercises.map((ex) => {
                       const seriesArr = normalizeSetReps(ex);
                       const videoLink = findVideoForExercise(ex);
@@ -1048,37 +1030,37 @@ export default function App() {
                           <div className="flex items-start justify-between gap-3">
                             <div>
                               <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-semibold text-slate-900 text-sm">{ex.name}</p>
+                                <p className="font-bold text-white text-sm">{ex.name}</p>
                                 {videoLink && (
                                   <a
                                     href={videoLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 px-2 py-0.5 rounded-full hover:bg-rose-100"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full hover:bg-amber-500/25"
                                   >
-                                    <Play className="w-3 h-3 fill-rose-600" /> Video
+                                    <Play className="w-3 h-3 fill-amber-400" /> Video
                                   </a>
                                 )}
                               </div>
-                              <p className="text-xs text-slate-500 mt-0.5">
+                              <p className="text-xs text-zinc-400 mt-0.5">
                                 Target: {ex.sets} serie × {ex.reps} rip • Rec. {ex.rest}
                               </p>
-                              {ex.note && <p className="text-[11px] text-rose-600 mt-1">{ex.note}</p>}
+                              {ex.note && <p className="text-[11px] text-amber-400/90 mt-1">{ex.note}</p>}
                             </div>
-                            <div className="text-right shrink-0 bg-slate-100 px-3 py-2 rounded-xl">
-                              <span className="text-base font-extrabold text-slate-900">{ex.weight}</span>
-                              <span className="text-xs text-slate-500 ml-0.5">kg</span>
+                            <div className="text-right shrink-0 bg-zinc-950 border border-zinc-800 px-3 py-2 rounded-xl">
+                              <span className="text-base font-extrabold text-amber-400">{ex.weight}</span>
+                              <span className="text-xs text-zinc-400 ml-0.5">kg</span>
                             </div>
                           </div>
 
-                          <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                            <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                          <div className="bg-zinc-950/80 rounded-xl p-2.5 border border-zinc-800/80">
+                            <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
                               Segna i colpi eseguiti per serie:
                             </p>
                             <div className="grid grid-cols-4 gap-2">
                               {seriesArr.map((val, sIdx) => (
                                 <div key={sIdx} className="flex flex-col items-center">
-                                  <span className="text-[10px] font-bold text-slate-400 mb-0.5">
+                                  <span className="text-[10px] font-bold text-zinc-500 mb-0.5">
                                     Serie {sIdx + 1}
                                   </span>
                                   <input
@@ -1089,7 +1071,7 @@ export default function App() {
                                     onChange={(e) =>
                                       handleUpdateSetRep(me, w.id, ex.id, sIdx, e.target.value)
                                     }
-                                    className="w-full text-center bg-white border border-slate-200 rounded-lg py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                                    className="w-full text-center bg-zinc-900 border border-zinc-700 rounded-lg py-1.5 text-xs font-bold text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
                                   />
                                 </div>
                               ))}
@@ -1103,20 +1085,20 @@ export default function App() {
               ))}
 
               {myArchives.length > 0 && (
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 shadow-lg overflow-hidden">
                   <button
                     onClick={() => setShowClientArchive(!showClientArchive)}
-                    className="w-full px-4 py-3.5 flex items-center justify-between text-left bg-slate-100/70 hover:bg-slate-100 transition"
+                    className="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-zinc-800/50 transition"
                   >
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                      <Archive className="w-4 h-4 text-rose-500" />
+                    <span className="text-xs font-bold text-zinc-200 flex items-center gap-2">
+                      <Archive className="w-4 h-4 text-amber-400" />
                       Archivio Schede Precedenti ({myArchives.length})
                     </span>
-                    {showClientArchive ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+                    {showClientArchive ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
                   </button>
 
                   {showClientArchive && (
-                    <div className="p-4 space-y-3 divide-y divide-slate-100">
+                    <div className="p-4 space-y-3 divide-y divide-zinc-800">
                       {myArchives.map((arch) => {
                         const isOpen = expandedArchiveId === arch.id;
                         return (
@@ -1126,26 +1108,26 @@ export default function App() {
                               className="w-full flex items-center justify-between text-left py-1"
                             >
                               <div>
-                                <p className="text-xs font-bold text-slate-900">{arch.title}</p>
-                                <p className="text-[11px] text-slate-400">Archiviata il {formatDateIt(arch.archivedDate)}</p>
+                                <p className="text-xs font-bold text-white">{arch.title}</p>
+                                <p className="text-[11px] text-zinc-500">Archiviata il {formatDateIt(arch.archivedDate)}</p>
                               </div>
-                              <span className="text-xs font-semibold text-rose-600">
+                              <span className="text-xs font-semibold text-amber-400">
                                 {isOpen ? 'Chiudi' : 'Rileggi'}
                               </span>
                             </button>
 
                             {isOpen && (
-                              <div className="mt-2.5 space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                              <div className="mt-2.5 space-y-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
                                 {(arch.workouts || []).map((aw) => (
                                   <div key={aw.id}>
-                                    <p className="text-xs font-bold text-slate-800 mb-1">{aw.dayName}</p>
+                                    <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
                                     <ul className="space-y-1">
                                       {(aw.exercises || []).map((aex) => (
-                                        <li key={aex.id} className="text-[11px] text-slate-600 flex justify-between">
+                                        <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
                                           <span>
                                             • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
                                           </span>
-                                          <span className="font-bold text-slate-800">{aex.weight} kg</span>
+                                          <span className="font-bold text-white">{aex.weight} kg</span>
                                         </li>
                                       ))}
                                     </ul>
@@ -1165,34 +1147,34 @@ export default function App() {
 
           {clientTab === 'book' && (
             <div className="space-y-5">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <CalendarIcon className="w-4 h-4 text-rose-500" /> I tuoi prossimi appuntamenti
+              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <CalendarIcon className="w-4 h-4 text-amber-400" /> I tuoi prossimi appuntamenti
                 </h2>
-                <p className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                  Puoi disdire gratuitamente fino a <strong>24 ore prima</strong>. Oltre tale limite la lezione verrà comunque scalata dal pacchetto.
+                <p className="text-[11px] text-zinc-400 bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+                  Puoi disdire gratuitamente fino a <strong className="text-zinc-200">24 ore prima</strong>. Oltre tale limite la lezione verrà comunque scalata dal pacchetto.
                 </p>
                 {myAppointments.length === 0 ? (
-                  <p className="text-xs text-slate-500">Nessun appuntamento in programma. Prenota qui sotto!</p>
+                  <p className="text-xs text-zinc-400">Nessun appuntamento in programma. Prenota qui sotto!</p>
                 ) : (
                   <div className="space-y-2">
                     {myAppointments.map((a) => {
                       const hoursLeft = getHoursUntilAppointment(a.date, a.time);
                       const isUnder24h = hoursLeft < 24;
                       return (
-                        <div key={a.id} className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-100 gap-2">
+                        <div key={a.id} className="flex items-center justify-between bg-zinc-950 p-3 rounded-xl border border-zinc-800 gap-2">
                           <div>
-                            <p className="text-sm font-bold text-slate-900">
-                              {getDayNameIt(a.date)} {formatDateIt(a.date)} — {a.time}
+                            <p className="text-sm font-bold text-white">
+                              {getDayNameIt(a.date)} {formatDateIt(a.date)} — <span className="text-amber-400">{a.time}</span>
                             </p>
-                            <p className="text-xs text-slate-500">{a.workoutDay}</p>
+                            <p className="text-xs text-zinc-400">{a.workoutDay}</p>
                           </div>
                           <button
                             onClick={() => handleClientCancelAppointment(a, me)}
                             className={`text-xs px-2.5 py-1.5 rounded-lg font-semibold shrink-0 ${
                               isUnder24h
-                                ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                                : 'text-rose-600 hover:bg-rose-50'
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                : 'text-rose-400 hover:bg-rose-500/10'
                             }`}
                           >
                             {isUnder24h ? 'Disdici (<24h)' : 'Disdici'}
@@ -1205,7 +1187,7 @@ export default function App() {
               </div>
 
               <div>
-                <h3 className="text-xs font-bold uppercase text-slate-500 mb-2">1. Scegli il giorno</h3>
+                <h3 className="text-xs font-bold uppercase text-zinc-400 mb-2">1. Scegli il giorno</h3>
                 <div className="flex gap-2 overflow-x-auto pb-2">
                   {next7Days.map((d) => {
                     const active = d === selectedDate;
@@ -1215,12 +1197,12 @@ export default function App() {
                         onClick={() => setSelectedDate(d)}
                         className={`shrink-0 px-3.5 py-2.5 rounded-2xl border text-center transition ${
                           active
-                            ? 'bg-slate-900 text-white border-slate-900 shadow'
-                            : 'bg-white text-slate-700 border-slate-200'
+                            ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow-lg shadow-amber-500/20'
+                            : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
                         }`}
                       >
-                        <div className="text-[11px] opacity-75">{getDayNameIt(d).slice(0, 3)}</div>
-                        <div className="text-sm font-bold">{d.slice(8, 10)}/{d.slice(5, 7)}</div>
+                        <div className="text-[11px] opacity-80">{getDayNameIt(d).slice(0, 3)}</div>
+                        <div className="text-sm font-extrabold">{d.slice(8, 10)}/{d.slice(5, 7)}</div>
                       </button>
                     );
                   })}
@@ -1228,12 +1210,12 @@ export default function App() {
               </div>
 
               <div>
-                <h3 className="text-xs font-bold uppercase text-slate-500 mb-1">2. Scegli l'orario libero</h3>
-                <p className="text-[11px] text-slate-400 mb-2">
+                <h3 className="text-xs font-bold uppercase text-zinc-400 mb-1">2. Scegli l'orario libero</h3>
+                <p className="text-[11px] text-zinc-500 mb-2">
                   Ogni fascia oraria accoglie fino a {maxPerSlot} {maxPerSlot === 1 ? 'atleta' : 'atlete'} contemporaneamente.
                 </p>
                 {availableForDay.length === 0 ? (
-                  <div className="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border border-slate-200">
+                  <div className="bg-zinc-900 rounded-2xl p-6 text-center text-xs text-zinc-400 border border-zinc-800">
                     Nessun orario disponibile in questa giornata.
                   </div>
                 ) : (
@@ -1254,14 +1236,14 @@ export default function App() {
                           onClick={() => handleBookSlot(slot)}
                           className={`py-3 rounded-xl text-sm font-bold border transition ${
                             isMine
-                              ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                               : blocked
-                              ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed line-through'
-                              : 'bg-white border-slate-200 text-slate-900 hover:border-rose-500 hover:text-rose-600 shadow-sm'
+                              ? 'bg-zinc-950/60 border-zinc-900 text-zinc-600 cursor-not-allowed line-through'
+                              : 'bg-zinc-900 border-zinc-800 text-white hover:border-amber-400 hover:text-amber-400 shadow'
                           }`}
                         >
                           {slot}
-                          <span className="block text-[10px] font-normal">
+                          <span className="block text-[10px] font-normal opacity-80">
                             {isMine
                               ? 'Tuo'
                               : blocked
@@ -1282,46 +1264,63 @@ export default function App() {
           {clientTab === 'progress' && (
             <div className="space-y-4">
               {myChecks.length > 0 && (
-                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                  <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                    <Camera className="w-4 h-4 text-rose-500" /> I tuoi Check Foto & Misure
+                <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                  <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                    <Camera className="w-4 h-4 text-amber-400" /> I tuoi Check Foto & Misure
                   </h2>
                   <div className="space-y-3">
                     {myChecks.map((chk) => (
-                      <div key={chk.id} className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
+                      <div key={chk.id} className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold text-slate-900">Check del {formatDateIt(chk.date)}</span>
+                          <span className="text-xs font-extrabold text-white">Check del {formatDateIt(chk.date)}</span>
                           {chk.weightKg && (
-                            <span className="text-xs font-bold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">
+                            <span className="text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
                               {chk.weightKg} kg
                             </span>
                           )}
                         </div>
                         {(chk.waistCm || chk.hipsCm || chk.thighCm) && (
-                          <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
-                            {chk.waistCm && <span className="bg-white px-2 py-1 rounded-lg border border-slate-200">Vita: <strong>{chk.waistCm} cm</strong></span>}
-                            {chk.hipsCm && <span className="bg-white px-2 py-1 rounded-lg border border-slate-200">Fianchi: <strong>{chk.hipsCm} cm</strong></span>}
-                            {chk.thighCm && <span className="bg-white px-2 py-1 rounded-lg border border-slate-200">Coscia: <strong>{chk.thighCm} cm</strong></span>}
+                          <div className="flex flex-wrap gap-2 text-[11px] text-zinc-300">
+                            {chk.waistCm && <span className="bg-zinc-900 px-2 py-1 rounded-lg border border-zinc-800">Vita: <strong className="text-white">{chk.waistCm} cm</strong></span>}
+                            {chk.hipsCm && <span className="bg-zinc-900 px-2 py-1 rounded-lg border border-zinc-800">Fianchi: <strong className="text-white">{chk.hipsCm} cm</strong></span>}
+                            {chk.thighCm && <span className="bg-zinc-900 px-2 py-1 rounded-lg border border-zinc-800">Coscia: <strong className="text-white">{chk.thighCm} cm</strong></span>}
                           </div>
                         )}
-                        {chk.note && <p className="text-xs text-slate-600 italic">"{chk.note}"</p>}
-                        {(chk.photoFront || chk.photoSide) && (
-                          <div className="grid grid-cols-2 gap-2 pt-1">
+                        {chk.note && <p className="text-xs text-zinc-400 italic">"{chk.note}"</p>}
+                        {(chk.photoFront || chk.photoSide || chk.photoBack) && (
+                          <div className="grid grid-cols-3 gap-2 pt-1">
                             {chk.photoFront && (
-                              <img
-                                src={chk.photoFront}
-                                alt="Fronte"
-                                onClick={() => setLightboxImg(chk.photoFront)}
-                                className="w-full h-44 object-cover rounded-xl border border-slate-200 cursor-pointer"
-                              />
+                              <div className="space-y-1">
+                                <img
+                                  src={chk.photoFront}
+                                  alt="Frontale"
+                                  onClick={() => setLightboxImg(chk.photoFront)}
+                                  className="w-full h-36 object-cover rounded-xl border border-zinc-800 cursor-pointer"
+                                />
+                                <p className="text-[10px] text-center font-semibold text-zinc-400">Frontale</p>
+                              </div>
                             )}
                             {chk.photoSide && (
-                              <img
-                                src={chk.photoSide}
-                                alt="Profilo"
-                                onClick={() => setLightboxImg(chk.photoSide)}
-                                className="w-full h-44 object-cover rounded-xl border border-slate-200 cursor-pointer"
-                              />
+                              <div className="space-y-1">
+                                <img
+                                  src={chk.photoSide}
+                                  alt="Profilo"
+                                  onClick={() => setLightboxImg(chk.photoSide)}
+                                  className="w-full h-36 object-cover rounded-xl border border-zinc-800 cursor-pointer"
+                                />
+                                <p className="text-[10px] text-center font-semibold text-zinc-400">Profilo</p>
+                              </div>
+                            )}
+                            {chk.photoBack && (
+                              <div className="space-y-1">
+                                <img
+                                  src={chk.photoBack}
+                                  alt="Posteriore"
+                                  onClick={() => setLightboxImg(chk.photoBack)}
+                                  className="w-full h-36 object-cover rounded-xl border border-zinc-800 cursor-pointer"
+                                />
+                                <p className="text-[10px] text-center font-semibold text-zinc-400">Posteriore</p>
+                              </div>
                             )}
                           </div>
                         )}
@@ -1331,41 +1330,41 @@ export default function App() {
                 </div>
               )}
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                <h2 className="font-bold text-sm text-slate-900 mb-3 flex items-center gap-2">
-                  <Award className="w-4 h-4 text-amber-500" /> I tuoi Record Personali (PR)
+              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
+                <h2 className="font-bold text-sm text-white mb-3 flex items-center gap-2">
+                  <Award className="w-4 h-4 text-amber-400" /> I tuoi Record Personali (PR)
                 </h2>
                 {Object.keys(prs).length === 0 ? (
-                  <p className="text-xs text-slate-500">Completa il tuo primo allenamento per vedere i record!</p>
+                  <p className="text-xs text-zinc-400">Completa il tuo primo allenamento per vedere i record!</p>
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5">
                     {Object.entries(prs).map(([name, weight]) => (
-                      <div key={name} className="bg-slate-50 border border-slate-100 p-3 rounded-xl">
-                        <p className="text-xs font-medium text-slate-600 line-clamp-1">{name}</p>
-                        <p className="text-lg font-extrabold text-slate-900 mt-0.5">{weight} kg</p>
+                      <div key={name} className="bg-zinc-950 border border-zinc-800 p-3 rounded-xl">
+                        <p className="text-xs font-medium text-zinc-400 line-clamp-1">{name}</p>
+                        <p className="text-lg font-extrabold text-amber-400 mt-0.5">{weight} kg</p>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <History className="w-4 h-4 text-rose-500" /> Storico Carichi per Esercizio
+              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-amber-400" /> Storico Carichi per Esercizio
                 </h2>
                 {Object.keys(historyByExercise).length === 0 ? (
-                  <p className="text-xs text-slate-500">Nessun carico ancora salvato.</p>
+                  <p className="text-xs text-zinc-400">Nessun carico ancora salvato.</p>
                 ) : (
                   Object.entries(historyByExercise).map(([exName, entries]) => (
-                    <div key={exName} className="bg-slate-50 rounded-xl p-3 border border-slate-100">
-                      <p className="text-xs font-bold text-slate-900 mb-1.5">{exName}</p>
+                    <div key={exName} className="bg-zinc-950 rounded-xl p-3 border border-zinc-800">
+                      <p className="text-xs font-bold text-white mb-1.5">{exName}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {entries.slice(0, 8).map((entry) => (
                           <span
                             key={entry.id}
-                            className="text-[11px] bg-white border border-slate-200 px-2 py-1 rounded-lg text-slate-700"
+                            className="text-[11px] bg-zinc-900 border border-zinc-800 px-2 py-1 rounded-lg text-zinc-300"
                           >
-                            {formatDateIt(entry.date).slice(0, 5)}: <strong className="text-rose-600">{entry.weight}kg</strong> ({entry.reps})
+                            {formatDateIt(entry.date).slice(0, 5)}: <strong className="text-amber-400">{entry.weight}kg</strong> ({entry.reps})
                           </span>
                         ))}
                       </div>
@@ -1373,15 +1372,24 @@ export default function App() {
                   ))
                 )}
               </div>
+
+              <div className="pt-2 flex justify-center">
+                <button
+                  onClick={handleLogout}
+                  className="text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900 border border-zinc-800 px-4 py-2.5 rounded-xl flex items-center gap-2"
+                >
+                  <LogOut className="w-4 h-4" /> Disconnetti Profilo
+                </button>
+              </div>
             </div>
           )}
         </main>
 
-        <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-6 py-2.5 flex justify-around items-center z-40">
+        <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-6 py-2.5 flex justify-around items-center z-40">
           <button
             onClick={() => setClientTab('workout')}
             className={`flex flex-col items-center gap-1 text-xs font-semibold ${
-              clientTab === 'workout' ? 'text-rose-600' : 'text-slate-400'
+              clientTab === 'workout' ? 'text-amber-400' : 'text-zinc-500'
             }`}
           >
             <Dumbbell className="w-5 h-5" />
@@ -1390,7 +1398,7 @@ export default function App() {
           <button
             onClick={() => setClientTab('book')}
             className={`flex flex-col items-center gap-1 text-xs font-semibold ${
-              clientTab === 'book' ? 'text-rose-600' : 'text-slate-400'
+              clientTab === 'book' ? 'text-amber-400' : 'text-zinc-500'
             }`}
           >
             <CalendarIcon className="w-5 h-5" />
@@ -1399,7 +1407,7 @@ export default function App() {
           <button
             onClick={() => setClientTab('progress')}
             className={`flex flex-col items-center gap-1 text-xs font-semibold ${
-              clientTab === 'progress' ? 'text-rose-600' : 'text-slate-400'
+              clientTab === 'progress' ? 'text-amber-400' : 'text-zinc-500'
             }`}
           >
             <TrendingUp className="w-5 h-5" />
@@ -1691,10 +1699,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24">
+    <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 pb-24">
       {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-zinc-900 border border-amber-500/40 text-white text-sm px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-amber-400" />
           {toast}
         </div>
       )}
@@ -1702,58 +1710,53 @@ export default function App() {
       {lightboxImg && (
         <div
           onClick={() => setLightboxImg(null)}
-          className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/95 z-50 flex items-center justify-center p-4"
         >
-          <img src={lightboxImg} alt="Check" className="max-h-[85vh] max-w-full rounded-2xl object-contain" />
+          <img src={lightboxImg} alt="Check" className="max-h-[85vh] max-w-full rounded-2xl object-contain border border-zinc-800" />
         </div>
       )}
 
-      <header className="bg-slate-950 text-white px-5 pt-6 pb-5 rounded-b-3xl shadow-lg">
+      <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
         <div className="max-w-2xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-500 flex items-center justify-center">
-              <Dumbbell className="w-5 h-5 text-white" />
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20">
+              <Dumbbell className="w-6 h-6 text-zinc-950" />
             </div>
             <div>
-              <h1 className="text-lg font-bold leading-tight">Body Room Lab</h1>
-              <p className="text-xs text-slate-400">Console Personal Trainer</p>
+              <h1 className="text-lg font-extrabold tracking-tight text-white">Body Room Lab</h1>
+              <p className="text-[11px] text-amber-400 font-semibold flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> Studio Boutique Console
+              </p>
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            className="p-2.5 rounded-xl bg-slate-900 text-slate-300 hover:text-white"
-            title="Esci"
-          >
-            <LogOut className="w-5 h-5" />
-          </button>
         </div>
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
         {coachTab === 'agenda' && (
           <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase text-slate-500 flex items-center gap-1.5">
-                  <Wallet className="w-4 h-4 text-rose-500" /> Controllo Economico Mensile
+                <span className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4" /> Controllo Economico Mensile
                 </span>
-                <span className="text-[11px] text-slate-400">{clients.length} atlete</span>
+                <span className="text-[11px] text-zinc-400">{clients.length} atlete</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-                  <p className="text-[11px] font-semibold text-emerald-700">Incassato (Saldato)</p>
-                  <p className="text-lg font-extrabold text-emerald-900">{totalPaidAmount} €</p>
+                <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3">
+                  <p className="text-[11px] font-semibold text-emerald-300">Incassato (Saldato)</p>
+                  <p className="text-xl font-extrabold text-emerald-400">{totalPaidAmount} €</p>
                 </div>
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-                  <p className="text-[11px] font-semibold text-amber-800">Da Incassare</p>
-                  <p className="text-lg font-extrabold text-amber-950">{totalUnpaidAmount} €</p>
+                <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-3">
+                  <p className="text-[11px] font-semibold text-amber-300">Da Incassare</p>
+                  <p className="text-xl font-extrabold text-amber-400">{totalUnpaidAmount} €</p>
                 </div>
               </div>
 
               {clientsToCollect.length > 0 && (
                 <div className="pt-1 space-y-1.5">
-                  <p className="text-[11px] font-bold text-slate-500">Da saldare / in scadenza:</p>
+                  <p className="text-[11px] font-bold text-zinc-400">Da saldare / in scadenza:</p>
                   <div className="flex flex-wrap gap-1.5">
                     {clientsToCollect.map((c) => {
                       const overdue = c.billing.dueDate && c.billing.dueDate < getTodayStr(0);
@@ -1766,8 +1769,8 @@ export default function App() {
                           }}
                           className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
                             overdue
-                              ? 'bg-rose-50 border-rose-200 text-rose-700'
-                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                              ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                              : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
                           }`}
                         >
                           {c.name.split(' ')[0]} ({c.billing.amount} € • {formatDateIt(c.billing.dueDate).slice(0, 5)})
@@ -1779,20 +1782,20 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="flex items-center justify-between bg-zinc-900/90 p-3 rounded-2xl border border-zinc-800 shadow-lg">
               <button
                 onClick={() => {
                   const d = new Date(selectedDate + 'T12:00:00');
                   d.setDate(d.getDate() - 1);
                   setSelectedDate(d.toISOString().split('T')[0]);
                 }}
-                className="p-2 rounded-xl hover:bg-slate-100"
+                className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-300"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
               <div className="text-center">
-                <p className="text-xs font-semibold text-rose-500 uppercase">{getDayNameIt(selectedDate)}</p>
-                <p className="font-bold text-slate-900">{formatDateIt(selectedDate)}</p>
+                <p className="text-xs font-bold text-amber-400 uppercase">{getDayNameIt(selectedDate)}</p>
+                <p className="font-extrabold text-white">{formatDateIt(selectedDate)}</p>
               </div>
               <button
                 onClick={() => {
@@ -1800,14 +1803,14 @@ export default function App() {
                   d.setDate(d.getDate() + 1);
                   setSelectedDate(d.toISOString().split('T')[0]);
                 }}
-                className="p-2 rounded-xl hover:bg-slate-100"
+                className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-300"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
             </div>
 
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-800 text-sm">
+              <h2 className="font-bold text-zinc-200 text-sm">
                 Appuntamenti ({dayAppointments.length})
               </h2>
               <button
@@ -1820,17 +1823,17 @@ export default function App() {
                   });
                   setShowNewApptModal(true);
                 }}
-                className="bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
+                className="bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 text-xs font-extrabold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20"
               >
                 <Plus className="w-4 h-4" /> Nuovo Appuntamento
               </button>
             </div>
 
             {dayAppointments.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
-                <Clock className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-medium text-slate-600">Nessun appuntamento in questa data</p>
-                <p className="text-xs text-slate-400 mt-1">Le ragazze possono prenotarsi autonomamente negli orari liberi.</p>
+              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-8 text-center">
+                <Clock className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
+                <p className="text-sm font-medium text-zinc-300">Nessun appuntamento in questa data</p>
+                <p className="text-xs text-zinc-500 mt-1">Le ragazze possono prenotarsi autonomamente negli orari liberi.</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -1840,34 +1843,34 @@ export default function App() {
                   return (
                     <div
                       key={appt.id}
-                      className={`bg-white rounded-2xl border p-4 shadow-sm transition ${
+                      className={`bg-zinc-900/90 rounded-2xl border p-4 shadow-lg transition ${
                         isDone
-                          ? 'border-emerald-200 bg-emerald-50/30'
+                          ? 'border-emerald-500/40'
                           : isLate
-                          ? 'border-rose-200 bg-rose-50/40'
-                          : 'border-slate-200'
+                          ? 'border-rose-500/40'
+                          : 'border-zinc-800'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="bg-slate-900 text-white font-bold text-sm px-3 py-2 rounded-xl">
+                          <div className="bg-zinc-950 border border-amber-500/30 text-amber-400 font-extrabold text-sm px-3 py-2 rounded-xl">
                             {appt.time}
                           </div>
                           <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-bold text-slate-900">{appt.clientName}</h3>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-bold text-white">{appt.clientName}</h3>
                               {isLate && (
-                                <span className="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                                <span className="text-[10px] font-bold bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded-full">
                                   Disdetta &lt;24h (Scalata)
                                 </span>
                               )}
                               {isDone && (
-                                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+                                <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full">
                                   Svolta ✓
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-slate-500">{appt.workoutDay}</p>
+                            <p className="text-xs text-zinc-400">{appt.workoutDay}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-1">
@@ -1876,8 +1879,8 @@ export default function App() {
                               onClick={() => handleCompleteAppointmentWithConfirm(appt)}
                               className={`p-2 rounded-lg ${
                                 isDone
-                                  ? 'text-emerald-600 bg-emerald-50'
-                                  : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'
+                                  ? 'text-emerald-400 bg-emerald-500/15'
+                                  : 'text-zinc-500 hover:text-emerald-400 hover:bg-emerald-500/10'
                               }`}
                               title="Conferma lezione svolta e scala 1 dal pacchetto"
                             >
@@ -1886,7 +1889,7 @@ export default function App() {
                           )}
                           <button
                             onClick={() => deleteAppointment(appt.id)}
-                            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                            className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10"
                             title="Elimina"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1894,13 +1897,13 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="mt-3 pt-3 border-t border-slate-100 flex justify-end">
+                      <div className="mt-3 pt-3 border-t border-zinc-800 flex justify-end">
                         <button
                           onClick={() => {
                             setActiveClientId(appt.clientId);
                             setCoachTab('clients');
                           }}
-                          className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
+                          className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
                         >
                           <Dumbbell className="w-3.5 h-3.5" /> Apri Scheda & Aggiorna Carichi →
                         </button>
@@ -1924,18 +1927,18 @@ export default function App() {
                     onClick={() => setActiveClientId(c.id)}
                     className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                       activeClient?.id === c.id
-                        ? 'bg-slate-900 text-white shadow'
-                        : 'bg-white text-slate-600 border border-slate-200'
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 shadow-lg shadow-amber-500/20'
+                        : 'bg-zinc-900 text-zinc-300 border border-zinc-800'
                     }`}
                   >
                     {c.name}
-                    {unpaid && <span className="w-2 h-2 rounded-full bg-amber-400" title="Pagamento da saldare" />}
+                    {unpaid && <span className="w-2 h-2 rounded-full bg-rose-500" title="Pagamento da saldare" />}
                   </button>
                 );
               })}
               <button
                 onClick={() => setShowNewClientModal(true)}
-                className="shrink-0 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200 flex items-center gap-1"
+                className="shrink-0 px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1"
               >
                 <Plus className="w-4 h-4" /> Nuova
               </button>
@@ -1943,16 +1946,16 @@ export default function App() {
 
             {activeClient && (
               <>
-                <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
-                  <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="bg-zinc-900/95 rounded-3xl border border-zinc-800 overflow-hidden shadow-xl">
+                  <div className="bg-gradient-to-r from-zinc-950 via-zinc-900 to-amber-950/30 border-b border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-rose-500 flex items-center justify-center font-extrabold text-base">
+                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-extrabold text-base">
                         {activeClient.name.charAt(0).toUpperCase()}
                       </div>
                       <div>
-                        <h2 className="font-bold text-base">{activeClient.name}</h2>
-                        <p className="text-xs text-slate-300">{activeClient.goal}</p>
-                        <p className="text-[11px] text-rose-300 mt-0.5">
+                        <h2 className="font-bold text-base text-white">{activeClient.name}</h2>
+                        <p className="text-xs text-zinc-400">{activeClient.goal}</p>
+                        <p className="text-[11px] text-amber-400 mt-0.5">
                           Password App: <strong>{activeClient.password}</strong>
                         </p>
                       </div>
@@ -1960,14 +1963,14 @@ export default function App() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => copyInvite(activeClient)}
-                        className="bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
+                        className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
                       >
                         {copiedId === activeClient.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                         Invito WhatsApp
                       </button>
                       <button
                         onClick={() => handleDeleteClient(activeClient)}
-                        className="p-2 rounded-xl text-slate-300 hover:text-rose-400 bg-white/10"
+                        className="p-2 rounded-xl text-zinc-400 hover:text-rose-400 bg-zinc-950 border border-zinc-800"
                         title="Elimina Atleta"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1976,46 +1979,46 @@ export default function App() {
                   </div>
 
                   <div className="p-4 space-y-3">
-                    <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-2.5">
+                    <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <CreditCard className="w-4 h-4 text-rose-500" />
-                          <span className="text-xs font-bold text-slate-900">Piano Mensile & Conteggio Lezioni</span>
+                          <CreditCard className="w-4 h-4 text-amber-400" />
+                          <span className="text-xs font-bold text-white">Piano Mensile & Conteggio Lezioni</span>
                         </div>
                         {activeBilling ? (
                           <span
                             className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                               activeBilling.paid
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-emerald-500/20 text-emerald-300'
                                 : activeBillingOverdue
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-amber-100 text-amber-800'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-300'
                             }`}
                           >
                             {activeBilling.paid ? 'Saldato' : activeBillingOverdue ? 'Scaduto' : 'Da Saldare'}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-slate-400">Non impostato</span>
+                          <span className="text-[11px] text-zinc-500">Non impostato</span>
                         )}
                       </div>
 
                       {activeBilling && (
                         <div className="space-y-1.5">
-                          <p className="text-xs text-slate-700">
-                            Lezioni usate: <strong>{Number(activeBilling.lessonsUsed) || 0} / {activeBilling.lessonsCount}</strong> • Importo:{' '}
-                            <strong>{activeBilling.amount} €</strong> • Scadenza:{' '}
-                            <strong>{formatDateIt(activeBilling.dueDate)}</strong>
+                          <p className="text-xs text-zinc-300">
+                            Lezioni usate: <strong className="text-amber-400">{Number(activeBilling.lessonsUsed) || 0} / {activeBilling.lessonsCount}</strong> • Importo:{' '}
+                            <strong className="text-white">{activeBilling.amount} €</strong> • Scadenza:{' '}
+                            <strong className="text-white">{formatDateIt(activeBilling.dueDate)}</strong>
                           </p>
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => handleAdjustLessonsUsed(activeClient, -1)}
-                              className="text-[11px] font-bold bg-white border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100"
+                              className="text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg hover:bg-zinc-800"
                             >
                               -1 Lezione
                             </button>
                             <button
                               onClick={() => handleAdjustLessonsUsed(activeClient, +1)}
-                              className="text-[11px] font-bold bg-white border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100"
+                              className="text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg hover:bg-zinc-800"
                             >
                               +1 Lezione Usata
                             </button>
@@ -2039,7 +2042,7 @@ export default function App() {
                             );
                             setShowBillingModal(true);
                           }}
-                          className="text-xs font-semibold bg-slate-900 text-white px-3 py-1.5 rounded-xl"
+                          className="text-xs font-extrabold bg-amber-400 text-zinc-950 px-3 py-1.5 rounded-xl"
                         >
                           {activeBilling ? 'Modifica Piano' : 'Imposta Piano Mensile'}
                         </button>
@@ -2050,8 +2053,8 @@ export default function App() {
                               onClick={() => handleToggleBillingPaid(activeClient)}
                               className={`text-xs font-semibold px-3 py-1.5 rounded-xl border ${
                                 activeBilling.paid
-                                  ? 'bg-white border-slate-200 text-slate-700'
-                                  : 'bg-emerald-600 border-emerald-600 text-white'
+                                  ? 'bg-zinc-900 border-zinc-700 text-zinc-300'
+                                  : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                               }`}
                             >
                               {activeBilling.paid ? 'Segna Da Saldare' : 'Segna Saldato ✓'}
@@ -2059,14 +2062,14 @@ export default function App() {
 
                             <button
                               onClick={() => handleRenewNextMonth(activeClient)}
-                              className="text-xs font-semibold bg-white border border-slate-200 text-slate-700 px-3 py-1.5 rounded-xl"
+                              className="text-xs font-semibold bg-zinc-900 border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-xl"
                             >
                               +1 Mese
                             </button>
 
                             <button
                               onClick={() => copyBillingReminder(activeClient)}
-                              className="text-xs font-semibold bg-white border border-slate-200 text-slate-700 px-3 py-1.5 rounded-xl flex items-center gap-1"
+                              className="text-xs font-semibold bg-zinc-900 border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-xl flex items-center gap-1"
                             >
                               <Copy className="w-3 h-3" /> Promemoria
                             </button>
@@ -2078,78 +2081,93 @@ export default function App() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         onClick={() => setShowCheckInModal(true)}
-                        className="text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                        className="text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
-                        <Camera className="w-3.5 h-3.5" /> Carica Check Foto & Misure ({(activeClient.checkIns || []).length})
+                        <Camera className="w-3.5 h-3.5" /> Check Foto 360° & Misure ({(activeClient.checkIns || []).length})
                       </button>
                       <button
                         onClick={() => {
                           setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
                           setShowArchiveModal(true);
                         }}
-                        className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                        className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
-                        <Archive className="w-3.5 h-3.5 text-rose-500" /> Archivia Scheda
+                        <Archive className="w-3.5 h-3.5 text-amber-400" /> Archivia Scheda
                       </button>
                       <button
                         onClick={() => {
                           setSelectedExerciseFilter('ALL');
                           setShowCoachHistoryModal(true);
                         }}
-                        className="text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                        className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
-                        <History className="w-3.5 h-3.5 text-rose-500" /> Storico Carichi ({activeClientHistory.length})
+                        <History className="w-3.5 h-3.5 text-amber-400" /> Storico Carichi ({activeClientHistory.length})
                       </button>
                     </div>
                   </div>
                 </div>
 
                 {(activeClient.checkIns || []).length > 0 && (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-bold text-xs uppercase text-slate-500 flex items-center gap-1.5">
-                        <Ruler className="w-4 h-4 text-rose-500" /> Check Foto & Misure Salvati ({activeClient.checkIns.length})
-                      </h3>
-                    </div>
+                  <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                    <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
+                      <Ruler className="w-4 h-4" /> Check Foto & Misure Salvati ({activeClient.checkIns.length})
+                    </h3>
                     <div className="space-y-2.5">
                       {activeClient.checkIns.map((chk) => (
-                        <div key={chk.id} className="bg-slate-50 rounded-xl p-3 border border-slate-200/80 space-y-2">
+                        <div key={chk.id} className="bg-zinc-950 rounded-xl p-3 border border-zinc-800 space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-slate-900">
+                            <span className="text-xs font-bold text-white">
                               {formatDateIt(chk.date)} {chk.weightKg ? `• ${chk.weightKg} kg` : ''}
                             </span>
                             <button
                               onClick={() => handleDeleteCheckIn(activeClient, chk.id)}
-                              className="text-slate-400 hover:text-rose-600 p-1"
+                              className="text-zinc-500 hover:text-rose-400 p-1"
                               title="Elimina check"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                           {(chk.waistCm || chk.hipsCm || chk.thighCm) && (
-                            <p className="text-[11px] text-slate-600">
+                            <p className="text-[11px] text-zinc-400">
                               {chk.waistCm ? `Vita: ${chk.waistCm}cm  ` : ''}
                               {chk.hipsCm ? `Fianchi: ${chk.hipsCm}cm  ` : ''}
                               {chk.thighCm ? `Coscia: ${chk.thighCm}cm` : ''}
                             </p>
                           )}
-                          {(chk.photoFront || chk.photoSide) && (
-                            <div className="grid grid-cols-2 gap-2">
+                          {(chk.photoFront || chk.photoSide || chk.photoBack) && (
+                            <div className="grid grid-cols-3 gap-2">
                               {chk.photoFront && (
-                                <img
-                                  src={chk.photoFront}
-                                  alt="Fronte"
-                                  onClick={() => setLightboxImg(chk.photoFront)}
-                                  className="w-full h-36 object-cover rounded-lg border border-slate-200 cursor-pointer"
-                                />
+                                <div className="space-y-1">
+                                  <img
+                                    src={chk.photoFront}
+                                    alt="Frontale"
+                                    onClick={() => setLightboxImg(chk.photoFront)}
+                                    className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
+                                  />
+                                  <p className="text-[10px] text-center font-semibold text-zinc-400">Frontale</p>
+                                </div>
                               )}
                               {chk.photoSide && (
-                                <img
-                                  src={chk.photoSide}
-                                  alt="Profilo"
-                                  onClick={() => setLightboxImg(chk.photoSide)}
-                                  className="w-full h-36 object-cover rounded-lg border border-slate-200 cursor-pointer"
-                                />
+                                <div className="space-y-1">
+                                  <img
+                                    src={chk.photoSide}
+                                    alt="Profilo"
+                                    onClick={() => setLightboxImg(chk.photoSide)}
+                                    className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
+                                  />
+                                  <p className="text-[10px] text-center font-semibold text-zinc-400">Profilo</p>
+                                </div>
+                              )}
+                              {chk.photoBack && (
+                                <div className="space-y-1">
+                                  <img
+                                    src={chk.photoBack}
+                                    alt="Posteriore"
+                                    onClick={() => setLightboxImg(chk.photoBack)}
+                                    className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
+                                  />
+                                  <p className="text-[10px] text-center font-semibold text-zinc-400">Posteriore</p>
+                                </div>
                               )}
                             </div>
                           )}
@@ -2160,29 +2178,29 @@ export default function App() {
                 )}
 
                 {(activeClient.workouts || []).map((w) => (
-                  <div key={w.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="bg-slate-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-bold text-sm">{w.dayName}</h3>
+                  <div key={w.id} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 shadow-xl overflow-hidden">
+                    <div className="bg-zinc-950 border-b border-zinc-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-bold text-sm text-white">{w.dayName}</h3>
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => {
                             setPasteModalWorkoutId(w.id);
                             setPastedText('');
                           }}
-                          className="text-xs bg-rose-500 hover:bg-rose-600 text-white px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1"
+                          className="text-xs bg-amber-400 hover:bg-amber-300 text-zinc-950 px-2.5 py-1 rounded-lg font-extrabold flex items-center gap-1"
                         >
                           <ClipboardPaste className="w-3.5 h-3.5" /> Incolla Testo
                         </button>
                         <button
                           onClick={() => setShowAddExerciseModal(w.id)}
-                          className="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg flex items-center gap-1"
+                          className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg flex items-center gap-1"
                         >
                           <Plus className="w-3.5 h-3.5" /> Esercizio
                         </button>
                         {(activeClient.workouts || []).length > 1 && (
                           <button
                             onClick={() => handleDeleteWorkoutDay(w.id)}
-                            className="p-1 text-slate-400 hover:text-rose-400"
+                            className="p-1 text-zinc-500 hover:text-rose-400"
                             title="Elimina Giorno"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2191,7 +2209,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-zinc-800/80">
                       {w.exercises.map((ex) => {
                         const seriesArr = normalizeSetReps(ex);
                         const videoLink = findVideoForExercise(ex);
@@ -2200,28 +2218,28 @@ export default function App() {
                             <div className="flex items-start justify-between gap-2">
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <p className="font-bold text-sm text-slate-900">{ex.name}</p>
+                                  <p className="font-bold text-sm text-white">{ex.name}</p>
                                   {videoLink && (
                                     <a
                                       href={videoLink}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 px-2 py-0.5 rounded-full"
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full"
                                     >
-                                      <Play className="w-3 h-3 fill-rose-600" /> Video
+                                      <Play className="w-3 h-3 fill-amber-400" /> Video
                                     </a>
                                   )}
                                 </div>
-                                <p className="text-xs text-slate-500">
+                                <p className="text-xs text-zinc-400">
                                   Target: {ex.sets} × {ex.reps} • Rec. {ex.rest}
                                 </p>
-                                {ex.note && <p className="text-[11px] text-rose-600 mt-0.5">{ex.note}</p>}
+                                {ex.note && <p className="text-[11px] text-amber-400/90 mt-0.5">{ex.note}</p>}
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
-                                <span className="text-lg font-extrabold text-rose-600">{ex.weight} kg</span>
+                                <span className="text-lg font-extrabold text-amber-400">{ex.weight} kg</span>
                                 <button
                                   onClick={() => handleDeleteExercise(w.id, ex.id)}
-                                  className="p-1.5 text-slate-300 hover:text-rose-600 rounded-lg"
+                                  className="p-1.5 text-zinc-600 hover:text-rose-400 rounded-lg"
                                   title="Rimuovi esercizio"
                                 >
                                   <Trash2 className="w-4 h-4" />
@@ -2229,14 +2247,14 @@ export default function App() {
                               </div>
                             </div>
 
-                            <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                              <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                            <div className="bg-zinc-950/80 rounded-xl p-2.5 border border-zinc-800/80">
+                              <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
                                 Colpi effettuati per singola serie:
                               </p>
                               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                                 {seriesArr.map((val, sIdx) => (
                                   <div key={sIdx} className="flex flex-col items-center">
-                                    <span className="text-[10px] font-bold text-slate-400 mb-0.5">
+                                    <span className="text-[10px] font-bold text-zinc-500 mb-0.5">
                                       S{sIdx + 1}
                                     </span>
                                     <input
@@ -2247,7 +2265,7 @@ export default function App() {
                                       onChange={(e) =>
                                         handleUpdateSetRep(activeClient, w.id, ex.id, sIdx, e.target.value)
                                       }
-                                      className="w-full text-center bg-white border border-slate-200 rounded-lg py-1 text-xs font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                                      className="w-full text-center bg-zinc-900 border border-zinc-700 rounded-lg py-1 text-xs font-bold text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
                                     />
                                   </div>
                                 ))}
@@ -2255,7 +2273,7 @@ export default function App() {
                             </div>
 
                             <div className="flex items-center justify-between gap-2 pt-1">
-                              <span className="text-[11px] text-slate-400">Aggiorna carico:</span>
+                              <span className="text-[11px] text-zinc-500">Aggiorna carico:</span>
                               <div className="flex items-center gap-1.5">
                                 {[-2.5, -1, +1, +2.5].map((delta) => (
                                   <button
@@ -2263,8 +2281,8 @@ export default function App() {
                                     onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
                                     className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
                                       delta > 0
-                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700 active:bg-emerald-100'
-                                        : 'bg-slate-100 border-slate-200 text-slate-700 active:bg-slate-200'
+                                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 active:bg-amber-500/25'
+                                        : 'bg-zinc-950 border-zinc-800 text-zinc-300 active:bg-zinc-800'
                                     }`}
                                   >
                                     {delta > 0 ? `+${delta}` : delta}
@@ -2277,10 +2295,10 @@ export default function App() {
                       })}
                     </div>
 
-                    <div className="p-3 bg-slate-50 border-t border-slate-100">
+                    <div className="p-3 bg-zinc-950 border-t border-zinc-800">
                       <button
                         onClick={() => handleSaveWorkoutSession(w)}
-                        className="w-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold py-3 rounded-xl shadow-sm transition"
+                        className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 text-xs font-extrabold py-3 rounded-xl shadow-lg shadow-amber-500/15 transition"
                       >
                         Salva Sessione & Aggiorna Storico Carichi
                       </button>
@@ -2290,18 +2308,18 @@ export default function App() {
 
                 <button
                   onClick={() => setShowAddDayModal(true)}
-                  className="w-full py-3 rounded-2xl border-2 border-dashed border-slate-300 text-slate-600 hover:border-rose-400 hover:text-rose-600 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  className="w-full py-3 rounded-2xl border-2 border-dashed border-zinc-700 text-zinc-400 hover:border-amber-400 hover:text-amber-400 text-xs font-bold flex items-center justify-center gap-1.5 transition"
                 >
                   <Plus className="w-4 h-4" /> Aggiungi Giorno di Scheda (es. Giorno B / C)
                 </button>
 
                 {(activeClient.archivedWorkouts || []).length > 0 && (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
-                    <h3 className="font-bold text-xs uppercase text-slate-500 flex items-center gap-1.5">
-                      <Archive className="w-4 h-4 text-rose-500" />
+                  <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                    <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
+                      <Archive className="w-4 h-4" />
                       Schede Archiviate di {activeClient.name} ({activeClient.archivedWorkouts.length})
                     </h3>
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-zinc-800">
                       {activeClient.archivedWorkouts.map((arch) => {
                         const isOpen = expandedArchiveId === arch.id;
                         return (
@@ -2311,21 +2329,21 @@ export default function App() {
                                 onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
                                 className="text-left"
                               >
-                                <p className="text-xs font-bold text-slate-900">{arch.title}</p>
-                                <p className="text-[11px] text-slate-400">
+                                <p className="text-xs font-bold text-white">{arch.title}</p>
+                                <p className="text-[11px] text-zinc-500">
                                   Salvata il {formatDateIt(arch.archivedDate)} • {(arch.workouts || []).length} giorni
                                 </p>
                               </button>
                               <div className="flex items-center gap-2">
                                 <button
                                   onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
-                                  className="text-xs font-semibold text-rose-600"
+                                  className="text-xs font-semibold text-amber-400"
                                 >
                                   {isOpen ? 'Chiudi' : 'Apri'}
                                 </button>
                                 <button
                                   onClick={() => handleDeleteArchive(activeClient, arch.id)}
-                                  className="p-1 text-slate-300 hover:text-rose-600"
+                                  className="p-1 text-zinc-500 hover:text-rose-400"
                                   title="Elimina da archivio"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -2334,17 +2352,17 @@ export default function App() {
                             </div>
 
                             {isOpen && (
-                              <div className="mt-2.5 space-y-2.5 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                              <div className="mt-2.5 space-y-2.5 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
                                 {(arch.workouts || []).map((aw) => (
                                   <div key={aw.id}>
-                                    <p className="text-xs font-bold text-slate-800 mb-1">{aw.dayName}</p>
+                                    <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
                                     <ul className="space-y-1">
                                       {(aw.exercises || []).map((aex) => (
-                                        <li key={aex.id} className="text-[11px] text-slate-600 flex justify-between">
+                                        <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
                                           <span>
                                             • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
                                           </span>
-                                          <span className="font-bold text-slate-800">{aex.weight} kg</span>
+                                          <span className="font-bold text-white">{aex.weight} kg</span>
                                         </li>
                                       ))}
                                     </ul>
@@ -2365,13 +2383,13 @@ export default function App() {
 
         {coachTab === 'videos' && (
           <div className="space-y-4">
-            <form onSubmit={handleAddVideoToLibrary} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <form onSubmit={handleAddVideoToLibrary} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
               <div>
-                <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-                  <Video className="w-4 h-4 text-rose-500" /> Videoteca Esecuzioni (YouTube)
+                <h2 className="font-bold text-sm text-white flex items-center gap-2">
+                  <Video className="w-4 h-4 text-amber-400" /> Videoteca Esecuzioni (YouTube)
                 </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Salva qui i link YouTube (es. <em>Non in elenco</em>) con il nome dell'esercizio: quando scrivi lo stesso esercizio nella scheda di un'atleta, il tasto <strong>▶ Video</strong> compare in automatico!
+                <p className="text-xs text-zinc-400 mt-1">
+                  Salva qui i link YouTube (es. <em>Non in elenco</em>) con il nome dell'esercizio: quando scrivi lo stesso esercizio nella scheda di un'atleta, il tasto <strong className="text-amber-400">▶ Video</strong> compare in automatico!
                 </p>
               </div>
 
@@ -2381,12 +2399,12 @@ export default function App() {
                   placeholder="Nome esercizio (es. Hip Thrust Bilanciere)"
                   value={videoForm.title}
                   onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })}
-                  className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+                  className="bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
                 />
                 <select
                   value={videoForm.category}
                   onChange={(e) => setVideoForm({ ...videoForm, category: e.target.value })}
-                  className="border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+                  className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
                 >
                   <option>Glutei & Gambe</option>
                   <option>Dorso & Spalle</option>
@@ -2403,20 +2421,20 @@ export default function App() {
                   placeholder="Incolla link YouTube (https://youtu.be/...)"
                   value={videoForm.url}
                   onChange={(e) => setVideoForm({ ...videoForm, url: e.target.value })}
-                  className="flex-1 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+                  className="flex-1 bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
                 />
                 <button
                   type="submit"
-                  className="bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold px-4 rounded-xl shrink-0"
+                  className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-4 rounded-xl shrink-0"
                 >
                   Salva Video
                 </button>
               </div>
             </form>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-xs uppercase text-slate-500">
+                <h3 className="font-bold text-xs uppercase text-amber-400">
                   Video Salvati ({(coachSettings.videoLibrary || []).length})
                 </h3>
                 <input
@@ -2424,36 +2442,36 @@ export default function App() {
                   placeholder="Cerca esercizio..."
                   value={videoSearch}
                   onChange={(e) => setVideoSearch(e.target.value)}
-                  className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs w-44"
+                  className="bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3 py-1.5 text-xs w-44"
                 />
               </div>
 
               {(coachSettings.videoLibrary || []).length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">
+                <p className="text-xs text-zinc-500 text-center py-6">
                   Nessun video ancora salvato. Aggiungi il primo link YouTube qui sopra!
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-zinc-800">
                   {(coachSettings.videoLibrary || [])
                     .filter((v) => v.title.toLowerCase().includes(videoSearch.toLowerCase()))
                     .map((v) => (
                       <div key={v.id} className="py-2.5 flex items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold text-slate-900">{v.title}</p>
-                          <p className="text-[11px] text-slate-400">{v.category}</p>
+                          <p className="text-xs font-bold text-white">{v.title}</p>
+                          <p className="text-[11px] text-zinc-500">{v.category}</p>
                         </div>
                         <div className="flex items-center gap-2">
                           <a
                             href={v.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-xs font-semibold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg flex items-center gap-1"
+                            className="text-xs font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1"
                           >
-                            <Play className="w-3 h-3 fill-rose-600" /> Apri
+                            <Play className="w-3 h-3 fill-amber-400" /> Apri
                           </a>
                           <button
                             onClick={() => handleDeleteVideoFromLibrary(v.id)}
-                            className="p-1.5 text-slate-300 hover:text-rose-600"
+                            className="p-1.5 text-zinc-500 hover:text-rose-400"
                             title="Elimina video"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2469,9 +2487,9 @@ export default function App() {
 
         {coachTab === 'settings' && (
           <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="font-bold text-sm text-slate-900 mb-1">Capienza per Fascia Oraria</h2>
-              <p className="text-xs text-slate-500 mb-3">
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
+              <h2 className="font-bold text-sm text-white mb-1">Capienza per Fascia Oraria</h2>
+              <p className="text-xs text-zinc-400 mb-3">
                 Scegli quante ragazze possono prenotare contemporaneamente la stessa ora (es. 2 per allenamenti in coppia).
               </p>
               <div className="grid grid-cols-3 gap-2">
@@ -2484,8 +2502,8 @@ export default function App() {
                     }}
                     className={`py-2.5 rounded-xl text-xs font-bold border transition ${
                       maxPerSlot === cap
-                        ? 'bg-rose-500 border-rose-500 text-white shadow-sm'
-                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        ? 'bg-amber-400 border-amber-400 text-zinc-950 shadow-sm'
+                        : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
                     }`}
                   >
                     {cap === 1 ? '1 Atleta (Singola)' : `${cap} Atlete / ora`}
@@ -2494,9 +2512,9 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="font-bold text-sm text-slate-900 mb-1">Orari Prenotabili dalle Atlete (ogni 15 min)</h2>
-              <p className="text-xs text-slate-500 mb-4">
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
+              <h2 className="font-bold text-sm text-white mb-1">Orari Prenotabili dalle Atlete (ogni 15 min)</h2>
+              <p className="text-xs text-zinc-400 mb-4">
                 Attiva gli orari di inizio lezione (es. 09:00, 09:15, 09:30...). Ogni fascia resta prenotabile fino a {maxPerSlot} {maxPerSlot === 1 ? 'atleta' : 'atlete'}.
               </p>
 
@@ -2511,10 +2529,10 @@ export default function App() {
                 ].map((day) => {
                   const activeSlots = coachSettings.availableSlots?.[day.idx] || [];
                   return (
-                    <div key={day.idx} className="border-b border-slate-100 pb-4 last:border-0">
+                    <div key={day.idx} className="border-b border-zinc-800 pb-4 last:border-0">
                       <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-bold text-slate-800">{day.label}</p>
-                        <span className="text-[11px] text-slate-400">{activeSlots.length} attivi</span>
+                        <p className="text-xs font-bold text-zinc-200">{day.label}</p>
+                        <span className="text-[11px] text-zinc-500">{activeSlots.length} attivi</span>
                       </div>
                       <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
                         {DEFAULT_SLOTS.map((slot) => {
@@ -2525,8 +2543,8 @@ export default function App() {
                               onClick={() => toggleSlotForDay(day.idx, slot)}
                               className={`py-1.5 rounded-lg text-xs font-semibold transition ${
                                 enabled
-                                  ? 'bg-slate-900 text-white'
-                                  : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                                  ? 'bg-amber-400 text-zinc-950 font-bold'
+                                  : 'bg-zinc-950 text-zinc-500 border border-zinc-800 hover:bg-zinc-800'
                               }`}
                             >
                               {slot}
@@ -2540,20 +2558,28 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <h2 className="font-bold text-sm text-slate-900 mb-2">Password Area Coach</h2>
+            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+              <h2 className="font-bold text-sm text-white">Password & Sicurezza Coach</h2>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={coachSettings.coachPassword}
                   onChange={(e) => saveSettings({ ...coachSettings, coachPassword: e.target.value })}
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                  className="flex-1 bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
                 />
                 <button
                   onClick={() => showToast('Password aggiornata!')}
-                  className="bg-slate-900 text-white text-xs font-semibold px-4 rounded-xl"
+                  className="bg-amber-400 text-zinc-950 text-xs font-extrabold px-4 rounded-xl"
                 >
                   Salva
+                </button>
+              </div>
+              <div className="pt-2 border-t border-zinc-800">
+                <button
+                  onClick={handleLogout}
+                  className="w-full py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-2"
+                >
+                  <LogOut className="w-4 h-4" /> Esci dalla Console Coach
                 </button>
               </div>
             </div>
@@ -2561,11 +2587,11 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-3 py-2.5 flex justify-around items-center z-40">
+      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-3 py-2.5 flex justify-around items-center z-40">
         <button
           onClick={() => setCoachTab('agenda')}
           className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
-            coachTab === 'agenda' ? 'text-rose-600' : 'text-slate-400'
+            coachTab === 'agenda' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
           <CalendarIcon className="w-5 h-5" />
@@ -2574,7 +2600,7 @@ export default function App() {
         <button
           onClick={() => setCoachTab('clients')}
           className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
-            coachTab === 'clients' ? 'text-rose-600' : 'text-slate-400'
+            coachTab === 'clients' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
           <Users className="w-5 h-5" />
@@ -2583,7 +2609,7 @@ export default function App() {
         <button
           onClick={() => setCoachTab('videos')}
           className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
-            coachTab === 'videos' ? 'text-rose-600' : 'text-slate-400'
+            coachTab === 'videos' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
           <Video className="w-5 h-5" />
@@ -2592,7 +2618,7 @@ export default function App() {
         <button
           onClick={() => setCoachTab('settings')}
           className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${
-            coachTab === 'settings' ? 'text-rose-600' : 'text-slate-400'
+            coachTab === 'settings' ? 'text-amber-400' : 'text-zinc-500'
           }`}
         >
           <Settings className="w-5 h-5" />
@@ -2601,98 +2627,110 @@ export default function App() {
       </nav>
 
       {showCheckInModal && activeClient && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveCheckIn} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3.5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveCheckIn} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-3.5 max-h-[90vh] overflow-y-auto shadow-2xl">
             <div>
-              <h3 className="font-bold text-lg text-slate-900">Check Foto & Misure — {activeClient.name}</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Carica le foto fronte/profilo e le misure: l'atleta potrà vederle nella sezione Progressi.
+              <h3 className="font-bold text-lg text-white">Check Foto 360° & Misure — {activeClient.name}</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Carica le foto Frontale, Profilo e Posteriore insieme alle misure corporee.
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Data Check</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Data Check</label>
                 <input
                   type="date"
                   required
                   value={checkInForm.date}
                   onChange={(e) => setCheckInForm({ ...checkInForm, date: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Peso (kg)</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Peso (kg)</label>
                 <input
                   type="number"
                   step="0.1"
                   placeholder="Es. 58.5"
                   value={checkInForm.weightKg}
                   onChange={(e) => setCheckInForm({ ...checkInForm, weightKg: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Vita (cm)</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Vita (cm)</label>
                 <input
                   type="number"
                   step="0.5"
                   placeholder="66"
                   value={checkInForm.waistCm}
                   onChange={(e) => setCheckInForm({ ...checkInForm, waistCm: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Fianchi (cm)</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Fianchi (cm)</label>
                 <input
                   type="number"
                   step="0.5"
                   placeholder="96"
                   value={checkInForm.hipsCm}
                   onChange={(e) => setCheckInForm({ ...checkInForm, hipsCm: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Coscia (cm)</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Coscia (cm)</label>
                 <input
                   type="number"
                   step="0.5"
                   placeholder="55"
                   value={checkInForm.thighCm}
                   onChange={(e) => setCheckInForm({ ...checkInForm, thighCm: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-2.5 py-2 text-xs"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="border border-dashed border-slate-300 rounded-xl p-2.5 text-center">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Foto Frontale</label>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="bg-zinc-950 border border-dashed border-zinc-700 rounded-xl p-2 text-center">
+                <label className="block text-[10px] font-bold text-amber-400 mb-1">1. Frontale</label>
                 <input
                   type="file"
                   accept="image/*"
                   onChange={(e) => handlePhotoUpload('photoFront', e.target.files?.[0])}
-                  className="text-[10px] w-full"
+                  className="text-[9px] w-full text-zinc-400"
                 />
                 {checkInForm.photoFront && (
-                  <img src={checkInForm.photoFront} alt="Anteprima" className="mt-2 h-24 w-full object-cover rounded-lg" />
+                  <img src={checkInForm.photoFront} alt="Frontale" className="mt-1.5 h-20 w-full object-cover rounded-lg" />
                 )}
               </div>
-              <div className="border border-dashed border-slate-300 rounded-xl p-2.5 text-center">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Foto Profilo / Retro</label>
+              <div className="bg-zinc-950 border border-dashed border-zinc-700 rounded-xl p-2 text-center">
+                <label className="block text-[10px] font-bold text-amber-400 mb-1">2. Profilo</label>
                 <input
                   type="file"
                   accept="image/*"
                   onChange={(e) => handlePhotoUpload('photoSide', e.target.files?.[0])}
-                  className="text-[10px] w-full"
+                  className="text-[9px] w-full text-zinc-400"
                 />
                 {checkInForm.photoSide && (
-                  <img src={checkInForm.photoSide} alt="Anteprima" className="mt-2 h-24 w-full object-cover rounded-lg" />
+                  <img src={checkInForm.photoSide} alt="Profilo" className="mt-1.5 h-20 w-full object-cover rounded-lg" />
+                )}
+              </div>
+              <div className="bg-zinc-950 border border-dashed border-zinc-700 rounded-xl p-2 text-center">
+                <label className="block text-[10px] font-bold text-amber-400 mb-1">3. Posteriore</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handlePhotoUpload('photoBack', e.target.files?.[0])}
+                  className="text-[9px] w-full text-zinc-400"
+                />
+                {checkInForm.photoBack && (
+                  <img src={checkInForm.photoBack} alt="Posteriore" className="mt-1.5 h-20 w-full object-cover rounded-lg" />
                 )}
               </div>
             </div>
@@ -2701,17 +2739,17 @@ export default function App() {
               placeholder="Commento coach (es. Ottima ricomposizione su fianchi e glutei)"
               value={checkInForm.note}
               onChange={(e) => setCheckInForm({ ...checkInForm, note: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs"
             />
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCheckInModal(false)} className="px-4 py-2 text-sm text-slate-500">
+              <button type="button" onClick={() => setShowCheckInModal(false)} className="px-4 py-2 text-sm text-zinc-400">
                 Annulla
               </button>
               <button
                 type="submit"
                 disabled={uploadingPhoto}
-                className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl disabled:opacity-50"
+                className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl disabled:opacity-50"
               >
                 {uploadingPhoto ? 'Ottimizzazione...' : 'Salva Check'}
               </button>
@@ -2721,40 +2759,40 @@ export default function App() {
       )}
 
       {showBillingModal && activeClient && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveBilling} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveBilling} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div>
-              <h3 className="font-bold text-lg text-slate-900">Piano Mensile — {activeClient.name}</h3>
-              <p className="text-xs text-slate-500 mt-1">
+              <h3 className="font-bold text-lg text-white">Piano Mensile — {activeClient.name}</h3>
+              <p className="text-xs text-zinc-400 mt-1">
                 Imposta pacchetto lezioni, lezioni già svolte, importo e scadenza.
               </p>
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tot. Lezioni</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Tot. Lezioni</label>
                 <input
                   type="number"
                   min="1"
                   required
                   value={billingForm.lessonsCount}
                   onChange={(e) => setBillingForm({ ...billingForm, lessonsCount: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2.5 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Già Usate</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Già Usate</label>
                 <input
                   type="number"
                   min="0"
                   required
                   value={billingForm.lessonsUsed ?? 0}
                   onChange={(e) => setBillingForm({ ...billingForm, lessonsUsed: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2.5 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Importo (€)</label>
+                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Importo (€)</label>
                 <input
                   type="number"
                   min="0"
@@ -2762,37 +2800,37 @@ export default function App() {
                   required
                   value={billingForm.amount}
                   onChange={(e) => setBillingForm({ ...billingForm, amount: e.target.value })}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm"
+                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2.5 text-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Data di scadenza</label>
+              <label className="block text-xs font-semibold text-zinc-400 mb-1">Data di scadenza</label>
               <input
                 type="date"
                 required
                 value={billingForm.dueDate}
                 onChange={(e) => setBillingForm({ ...billingForm, dueDate: e.target.value })}
-                className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+                className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pt-1">
+            <label className="flex items-center gap-2 text-xs font-semibold text-zinc-300 cursor-pointer pt-1">
               <input
                 type="checkbox"
                 checked={billingForm.paid}
                 onChange={(e) => setBillingForm({ ...billingForm, paid: e.target.checked })}
-                className="rounded text-rose-500"
+                className="rounded text-amber-400"
               />
               Pagamento già saldato per questo mese
             </label>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowBillingModal(false)} className="px-4 py-2 text-sm text-slate-500">
+              <button type="button" onClick={() => setShowBillingModal(false)} className="px-4 py-2 text-sm text-zinc-400">
                 Annulla
               </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
                 Salva Piano
               </button>
             </div>
@@ -2801,12 +2839,12 @@ export default function App() {
       )}
 
       {showArchiveModal && activeClient && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleArchiveCurrentPlan} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleArchiveCurrentPlan} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div>
-              <h3 className="font-bold text-lg text-slate-900">Archivia Scheda Attuale</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Salva una copia completa della scheda attuale di <strong>{activeClient.name}</strong> nello storico.
+              <h3 className="font-bold text-lg text-white">Archivia Scheda Attuale</h3>
+              <p className="text-xs text-zinc-400 mt-1">
+                Salva una copia completa della scheda attuale di <strong className="text-white">{activeClient.name}</strong> nello storico.
               </p>
             </div>
             <input
@@ -2814,13 +2852,13 @@ export default function App() {
               placeholder="Nome scheda (es. Mesociclo Ottobre/Novembre)"
               value={archiveTitle}
               onChange={(e) => setArchiveTitle(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowArchiveModal(false)} className="px-4 py-2 text-sm text-slate-500">
+              <button type="button" onClick={() => setShowArchiveModal(false)} className="px-4 py-2 text-sm text-zinc-400">
                 Annulla
               </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
                 Salva in Archivio
               </button>
             </div>
@@ -2829,11 +2867,11 @@ export default function App() {
       )}
 
       {showCoachHistoryModal && activeClient && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg text-slate-900">Storico Carichi — {activeClient.name}</h3>
-              <button onClick={() => setShowCoachHistoryModal(false)} className="text-xs text-slate-500 font-semibold">
+              <h3 className="font-bold text-lg text-white">Storico Carichi — {activeClient.name}</h3>
+              <button onClick={() => setShowCoachHistoryModal(false)} className="text-xs text-zinc-400 font-semibold">
                 Chiudi
               </button>
             </div>
@@ -2841,7 +2879,7 @@ export default function App() {
             <select
               value={selectedExerciseFilter}
               onChange={(e) => setSelectedExerciseFilter(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-semibold"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs font-semibold"
             >
               <option value="ALL">Tutti gli esercizi ({activeClientHistory.length} registrazioni)</option>
               {activeClientExerciseNames.map((name) => (
@@ -2851,19 +2889,19 @@ export default function App() {
 
             <div className="overflow-y-auto space-y-2 pr-1 flex-1">
               {activeClientHistory.length === 0 ? (
-                <p className="text-xs text-slate-500 py-4 text-center">
+                <p className="text-xs text-zinc-500 py-4 text-center">
                   Nessun carico ancora salvato.
                 </p>
               ) : (
                 activeClientHistory
                   .filter((h) => selectedExerciseFilter === 'ALL' || h.exerciseName === selectedExerciseFilter)
                   .map((h) => (
-                    <div key={h.id} className="flex items-center justify-between bg-slate-50 border border-slate-100 p-3 rounded-xl text-xs">
+                    <div key={h.id} className="flex items-center justify-between bg-zinc-950 border border-zinc-800 p-3 rounded-xl text-xs">
                       <div>
-                        <p className="font-bold text-slate-900">{h.exerciseName}</p>
-                        <p className="text-slate-400">{formatDateIt(h.date)} • Colpi: {h.reps}</p>
+                        <p className="font-bold text-white">{h.exerciseName}</p>
+                        <p className="text-zinc-500">{formatDateIt(h.date)} • Colpi: {h.reps}</p>
                       </div>
-                      <span className="font-extrabold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg">
+                      <span className="font-extrabold text-amber-400 bg-amber-500/15 px-2.5 py-1 rounded-lg">
                         {h.weight} kg
                       </span>
                     </div>
@@ -2875,11 +2913,11 @@ export default function App() {
       )}
 
       {pasteModalWorkoutId && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handlePasteWorkoutSubmit} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handlePasteWorkoutSubmit} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div>
-              <h3 className="font-bold text-lg text-slate-900">Incolla Scheda da Testo</h3>
-              <p className="text-xs text-slate-500 mt-1">
+              <h3 className="font-bold text-lg text-white">Incolla Scheda da Testo</h3>
+              <p className="text-xs text-zinc-400 mt-1">
                 Incolla gli esercizi (uno per riga) da WhatsApp, Note o Word. Se incolli più giorni insieme (es. "Giorno A..." e "Giorno B..."), li crea tutti in automatico!
               </p>
             </div>
@@ -2890,27 +2928,27 @@ export default function App() {
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
               placeholder={`Esempio:\nHip Thrust Bilanciere 4x10 60kg rec 90s - pausa 2s\nSquat 4x8 50kg rec 90s\nLeg Curl 3x12 30kg rec 60s`}
-              className="w-full border border-slate-200 rounded-2xl p-3.5 text-xs font-mono focus:outline-none focus:border-rose-500"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-2xl p-3.5 text-xs font-mono focus:outline-none focus:border-amber-400"
             />
 
             <div className="space-y-2">
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={replaceExistingOnPaste}
                   onChange={(e) => setReplaceExistingOnPaste(e.target.checked)}
-                  className="rounded text-rose-500"
+                  className="rounded text-amber-400"
                 />
                 Sostituisci gli esercizi attuali
               </label>
 
               {replaceExistingOnPaste && (
-                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pl-5">
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer pl-5">
                   <input
                     type="checkbox"
                     checked={archiveBeforePaste}
                     onChange={(e) => setArchiveBeforePaste(e.target.checked)}
-                    className="rounded text-rose-500"
+                    className="rounded text-amber-400"
                   />
                   Archivia prima automaticamente la vecchia scheda nello storico
                 </label>
@@ -2921,13 +2959,13 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPasteModalWorkoutId(null)}
-                className="px-4 py-2 text-sm text-slate-500"
+                className="px-4 py-2 text-sm text-zinc-400"
               >
                 Annulla
               </button>
               <button
                 type="submit"
-                className="bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold px-5 py-2 rounded-xl"
+                className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl"
               >
                 Importa Scheda
               </button>
@@ -2937,21 +2975,21 @@ export default function App() {
       )}
 
       {showAddDayModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleAddWorkoutDay} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
-            <h3 className="font-bold text-lg text-slate-900">Nuovo Giorno di Scheda</h3>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleAddWorkoutDay} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="font-bold text-lg text-white">Nuovo Giorno di Scheda</h3>
             <input
               required
               placeholder="Nome giorno (es. Giorno B — Upper & Core)"
               value={newDayName}
               onChange={(e) => setNewDayName(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddDayModal(false)} className="px-4 py-2 text-sm text-slate-500">
+              <button type="button" onClick={() => setShowAddDayModal(false)} className="px-4 py-2 text-sm text-zinc-400">
                 Annulla
               </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
                 Aggiungi Giorno
               </button>
             </div>
@@ -2960,38 +2998,38 @@ export default function App() {
       )}
 
       {showNewClientModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateClient} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
-            <h3 className="font-bold text-lg text-slate-900">Aggiungi Nuova Atleta</h3>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleCreateClient} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="font-bold text-lg text-white">Aggiungi Nuova Atleta</h3>
             <input
               required
               placeholder="Nome e Cognome (es. Chiara Verdi)"
               value={newClientForm.name}
               onChange={(e) => setNewClientForm({ ...newClientForm, name: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <input
               required
               placeholder="Password personale (es. chiara123)"
               value={newClientForm.password}
               onChange={(e) => setNewClientForm({ ...newClientForm, password: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <input
               placeholder="Obiettivo (es. Glutei & Tonificazione)"
               value={newClientForm.goal}
               onChange={(e) => setNewClientForm({ ...newClientForm, goal: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowNewClientModal(false)}
-                className="px-4 py-2 text-sm text-slate-500"
+                className="px-4 py-2 text-sm text-zinc-400"
               >
                 Annulla
               </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
                 Crea Profilo
               </button>
             </div>
@@ -3000,13 +3038,13 @@ export default function App() {
       )}
 
       {showNewApptModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateAppointment} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4">
-            <h3 className="font-bold text-lg text-slate-900">Nuovo Appuntamento</h3>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleCreateAppointment} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="font-bold text-lg text-white">Nuovo Appuntamento</h3>
             <select
               value={newApptForm.clientId}
               onChange={(e) => setNewApptForm({ ...newApptForm, clientId: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             >
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
@@ -3017,21 +3055,21 @@ export default function App() {
                 type="date"
                 value={newApptForm.date}
                 onChange={(e) => setNewApptForm({ ...newApptForm, date: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
               />
               <input
                 type="time"
                 step="900"
                 value={newApptForm.time}
                 onChange={(e) => setNewApptForm({ ...newApptForm, time: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewApptModal(false)} className="px-4 py-2 text-sm text-slate-500">
+              <button type="button" onClick={() => setShowNewApptModal(false)} className="px-4 py-2 text-sm text-zinc-400">
                 Annulla
               </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
                 Prenota
               </button>
             </div>
@@ -3040,28 +3078,28 @@ export default function App() {
       )}
 
       {showAddExerciseModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleAddExercise} className="bg-white rounded-3xl max-w-md w-full p-6 space-y-3">
-            <h3 className="font-bold text-lg text-slate-900">Nuovo Esercizio</h3>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleAddExercise} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-3 shadow-2xl">
+            <h3 className="font-bold text-lg text-white">Nuovo Esercizio</h3>
             <input
               required
               placeholder="Nome esercizio (es. Hip Thrust)"
               value={newExForm.name}
               onChange={(e) => setNewExForm({ ...newExForm, name: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <div className="grid grid-cols-3 gap-2">
               <input
                 placeholder="Serie (4)"
                 value={newExForm.sets}
                 onChange={(e) => setNewExForm({ ...newExForm, sets: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
               />
               <input
                 placeholder="Rip (10-12)"
                 value={newExForm.reps}
                 onChange={(e) => setNewExForm({ ...newExForm, reps: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
               />
               <input
                 type="number"
@@ -3069,27 +3107,27 @@ export default function App() {
                 placeholder="Kg"
                 value={newExForm.weight}
                 onChange={(e) => setNewExForm({ ...newExForm, weight: e.target.value })}
-                className="border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
               />
             </div>
             <input
               placeholder="Note tecniche (opzionale)"
               value={newExForm.note}
               onChange={(e) => setNewExForm({ ...newExForm, note: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
             />
             <input
               type="url"
               placeholder="Link video YouTube specifico (opzionale)"
               value={newExForm.videoUrl}
               onChange={(e) => setNewExForm({ ...newExForm, videoUrl: e.target.value })}
-              className="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs"
+              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs"
             />
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddExerciseModal(null)} className="px-4 py-2 text-sm text-slate-500">
+              <button type="button" onClick={() => setShowAddExerciseModal(null)} className="px-4 py-2 text-sm text-zinc-400">
                 Annulla
               </button>
-              <button type="submit" className="bg-rose-500 text-white text-sm font-semibold px-5 py-2 rounded-xl">
+              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
                 Aggiungi
               </button>
             </div>

@@ -52,9 +52,7 @@ import {
   Gift,
   Cake,
   Megaphone,
-  Columns,
-  Heart,
-  Pencil
+  Columns
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -261,6 +259,7 @@ const normalizeSetReps = (ex) => {
   return Array.from({ length: count }, (_, i) => (existing[i] !== undefined ? existing[i] : ''));
 };
 
+// Compressione ottimizzata (400px, qualità 0.54) per consentire molti check foto nel tempo
 const compressImageFile = (file, maxWidth = 400, quality = 0.54) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -281,57 +280,6 @@ const compressImageFile = (file, maxWidth = 400, quality = 0.54) =>
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-
-const PERSONAL_PROFILES_SEED = [
-  {
-    id: 'personal_coach',
-    isCoachPersonal: true,
-    name: 'Coach (Io)',
-    password: '',
-    goal: 'Programmazione Personale Forza & Ipertrofia',
-    notes: '',
-    coachPrivateNote: '',
-    birthDate: '',
-    referralsCount: 0,
-    referralBonusSessions: 0,
-    billing: null,
-    checkIns: [],
-    archivedWorkouts: [],
-    workouts: [
-      {
-        id: 'pw_coach_1',
-        dayName: 'Giorno A — Spinta / Upper',
-        exercises: [
-          { id: 'pe_c1', name: 'Panca Piana Bilanciere', sets: '4', reps: '8', weight: 70, rest: '90s', note: '', setReps: ['', '', '', ''] }
-        ]
-      }
-    ]
-  },
-  {
-    id: 'personal_partner',
-    isCoachPersonal: true,
-    name: 'Compagna',
-    password: '',
-    goal: 'Programmazione Personale Glutei & Tonificazione',
-    notes: '',
-    coachPrivateNote: '',
-    birthDate: '',
-    referralsCount: 0,
-    referralBonusSessions: 0,
-    billing: null,
-    checkIns: [],
-    archivedWorkouts: [],
-    workouts: [
-      {
-        id: 'pw_part_1',
-        dayName: 'Giorno A — Lower & Glutei',
-        exercises: [
-          { id: 'pe_p1', name: 'Hip Thrust Bilanciere', sets: '4', reps: '10', weight: 80, rest: '90s', note: '', setReps: ['', '', '', ''] }
-        ]
-      }
-    ]
-  }
-];
 
 const SEED_CLIENTS = [
   {
@@ -465,11 +413,6 @@ export default function App() {
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  const [coachMode, setCoachMode] = useState('studio');
-  const [activePersonalId, setActivePersonalId] = useState('personal_coach');
-  const [editingPersonalName, setEditingPersonalName] = useState(false);
-  const [personalNameDraft, setPersonalNameDraft] = useState('');
-
   const [coachTab, setCoachTab] = useState('agenda');
   const [clientTab, setClientTab] = useState('workout');
   const [selectedDate, setSelectedDate] = useState(getTodayStr(0));
@@ -524,6 +467,7 @@ export default function App() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [lightboxImg, setLightboxImg] = useState(null);
 
+  // Confronto fotografico multiplo (3-4 check affiancati)
   const [photoCompareMode, setPhotoCompareMode] = useState(true);
   const [photoCompareAngle, setPhotoCompareAngle] = useState('photoFront');
 
@@ -545,19 +489,26 @@ export default function App() {
   const [videoSearch, setVideoSearch] = useState('');
   const [dashFilter, setDashFilter] = useState('ALL');
 
+  // Stati per Promemoria Privato Coach & Compleanno Riservato
   const [privateNoteDraft, setPrivateNoteDraft] = useState('');
   const [birthDateDraft, setBirthDateDraft] = useState('');
+
+  // Bacheca Comunicazioni a comparsa
   const [announcementDraft, setAnnouncementDraft] = useState('');
 
+  // Stati per Gestione Ferie / Chiusure
   const [holidayForm, setHolidayForm] = useState({
     startDate: getTodayStr(0),
     endDate: getTodayStr(0),
     reason: 'Ferie / Chiusura Studio'
   });
 
+  // Stati per Calcolatore Bilanciere
   const [barWeight, setBarWeight] = useState(20);
   const [baseLoadKg, setBaseLoadKg] = useState(80);
   const [selectedPct, setSelectedPct] = useState(100);
+
+  // Mese selezionato per Riepilogo Wrapped Atleta
   const [wrappedMonth, setWrappedMonth] = useState(() => getTodayStr(0).slice(0, 7));
 
   const showToast = (msg) => {
@@ -640,20 +591,10 @@ export default function App() {
       const localLogs = JSON.parse(localStorage.getItem('fc_logs') || 'null');
 
       if (!localClients) {
-        const initialAll = [...SEED_CLIENTS, ...PERSONAL_PROFILES_SEED];
-        localStorage.setItem('fc_clients', JSON.stringify(initialAll));
-        setClients(initialAll);
+        localStorage.setItem('fc_clients', JSON.stringify(SEED_CLIENTS));
+        setClients(SEED_CLIENTS);
       } else {
-        let merged = [...localClients];
-        for (const pSeed of PERSONAL_PROFILES_SEED) {
-          if (!merged.some((c) => c.id === pSeed.id)) {
-            merged.push(pSeed);
-          }
-        }
-        if (merged.length !== localClients.length) {
-          localStorage.setItem('fc_clients', JSON.stringify(merged));
-        }
-        setClients(merged);
+        setClients(localClients);
         setAppointments(localAppts || []);
         setHistory(localHist || []);
         setActivityLogs(localLogs || []);
@@ -669,17 +610,11 @@ export default function App() {
 
     const unsubClients = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'clients'), async (snap) => {
       if (snap.empty) {
-        for (const c of [...SEED_CLIENTS, ...PERSONAL_PROFILES_SEED]) {
+        for (const c of SEED_CLIENTS) {
           await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', c.id), c);
         }
       } else {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        for (const pSeed of PERSONAL_PROFILES_SEED) {
-          if (!list.some((c) => c.id === pSeed.id)) {
-            await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', pSeed.id), pSeed);
-          }
-        }
-        setClients(list);
+        setClients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       }
     });
 
@@ -717,25 +652,17 @@ export default function App() {
     };
   }, [userReady]);
 
-  const studioClients = clients.filter((c) => !c.isCoachPersonal && c.id !== 'personal_coach' && c.id !== 'personal_partner');
-  const personalProfiles = clients.filter((c) => c.isCoachPersonal || c.id === 'personal_coach' || c.id === 'personal_partner');
-
   useEffect(() => {
-    if (studioClients.length > 0 && !studioClients.find((c) => c.id === activeClientId)) {
-      setActiveClientId(studioClients[0].id);
+    if (clients.length > 0 && !clients.find((c) => c.id === activeClientId)) {
+      setActiveClientId(clients[0].id);
     }
   }, [clients]);
 
   useEffect(() => {
-    const found = studioClients.find((c) => c.id === activeClientId);
+    const found = clients.find((c) => c.id === activeClientId);
     setPrivateNoteDraft(found?.coachPrivateNote || '');
     setBirthDateDraft(found?.birthDate || '');
   }, [activeClientId, clients]);
-
-  const targetSubject =
-    coachMode === 'personal'
-      ? personalProfiles.find((p) => p.id === activePersonalId) || personalProfiles[0]
-      : studioClients.find((c) => c.id === activeClientId) || studioClients[0];
 
   const saveClientData = async (updatedClient) => {
     if (!isFirebaseConfigured) {
@@ -762,7 +689,7 @@ export default function App() {
 
   const handleSaveBilling = async (e) => {
     e.preventDefault();
-    if (!targetSubject) return;
+    if (!activeClient) return;
     const nextBilling = {
       lessonsCount: Number(billingForm.lessonsCount) || 0,
       lessonsUsed: Number(billingForm.lessonsUsed) || 0,
@@ -770,7 +697,7 @@ export default function App() {
       dueDate: billingForm.dueDate || getTodayStr(30),
       paid: Boolean(billingForm.paid)
     };
-    await saveClientData({ ...targetSubject, billing: nextBilling });
+    await saveClientData({ ...activeClient, billing: nextBilling });
     setShowBillingModal(false);
     showToast('Piano mensile aggiornato!');
   };
@@ -875,7 +802,7 @@ export default function App() {
 
   const handleSaveCheckIn = async (e) => {
     e.preventDefault();
-    if (!targetSubject) return;
+    if (!activeClient) return;
     const entry = {
       id: 'chk_' + Date.now(),
       date: checkInForm.date || getTodayStr(0),
@@ -888,8 +815,8 @@ export default function App() {
       photoSide: checkInForm.photoSide,
       photoBack: checkInForm.photoBack
     };
-    const nextChecks = [entry, ...(targetSubject.checkIns || [])];
-    await saveClientData({ ...targetSubject, checkIns: nextChecks });
+    const nextChecks = [entry, ...(activeClient.checkIns || [])];
+    await saveClientData({ ...activeClient, checkIns: nextChecks });
     setCheckInForm({
       date: getTodayStr(0),
       weightKg: '',
@@ -925,10 +852,10 @@ export default function App() {
 
   const handleArchiveCurrentPlan = async (e) => {
     e.preventDefault();
-    if (!targetSubject) return;
-    const snap = buildArchiveSnapshot(targetSubject, archiveTitle);
-    const nextArchives = [snap, ...(targetSubject.archivedWorkouts || [])];
-    await saveClientData({ ...targetSubject, archivedWorkouts: nextArchives });
+    if (!activeClient) return;
+    const snap = buildArchiveSnapshot(activeClient, archiveTitle);
+    const nextArchives = [snap, ...(activeClient.archivedWorkouts || [])];
+    await saveClientData({ ...activeClient, archivedWorkouts: nextArchives });
     setArchiveTitle('');
     setShowArchiveModal(false);
     showToast('Scheda salvata in archivio!');
@@ -958,7 +885,7 @@ export default function App() {
   };
 
   const handleDeleteClient = async (client) => {
-    if (studioClients.length <= 1) {
+    if (clients.length <= 1) {
       showToast('Crea prima almeno un’altra atleta per non svuotare la lista.');
       return;
     }
@@ -990,7 +917,7 @@ export default function App() {
       showToast('Lezione già completata e conteggiata.');
       return;
     }
-    const client = studioClients.find((c) => c.id === appt.clientId);
+    const client = clients.find((c) => c.id === appt.clientId);
     const shouldDeduct = window.confirm(
       `Confermi che ${appt.clientName} ha svolto la lezione delle ${appt.time}?\n\nPremendo OK verrà scalata 1 lezione dal suo pacchetto mensile.`
     );
@@ -1114,7 +1041,7 @@ export default function App() {
         setLoginError('Inserisci il tuo nome e cognome.');
         return;
       }
-      const client = studioClients.find((c) => c.name.trim().toLowerCase() === typedName);
+      const client = clients.find((c) => c.name.trim().toLowerCase() === typedName);
       if (!client) {
         setLoginError('Nome non trovato. Controlla di aver scritto nome e cognome corretti.');
         return;
@@ -1223,7 +1150,7 @@ export default function App() {
   const activeAnnouncement = (coachSettings.studioAnnouncement || '').trim();
 
   if (session.role === 'client') {
-    const me = studioClients.find((c) => c.id === session.clientId) || studioClients[0];
+    const me = clients.find((c) => c.id === session.clientId) || clients[0];
     if (!me) return null;
 
     const myAppointments = appointments
@@ -1257,6 +1184,7 @@ export default function App() {
         historyByExercise[h.exerciseName].push(h);
       });
 
+    // Calcoli per Riepilogo Mensile ("Wrapped")
     const [wYear, wMon] = wrappedMonth.split('-').map(Number);
     const wrappedMonthLabel = new Date(wYear, wMon - 1, 1).toLocaleDateString('it-IT', {
       month: 'long',
@@ -1422,6 +1350,7 @@ export default function App() {
         </header>
 
         <main className="max-w-lg mx-auto px-4 pt-5 space-y-5">
+          {/* BANNER AUGURI DI COMPLEANNO (SOLO NEL GIORNO ESATTO) */}
           {isMyBirthdayToday && (
             <div className="bg-gradient-to-r from-amber-500/25 via-amber-400/15 to-zinc-900 border border-amber-400/50 rounded-2xl p-4 shadow-xl flex items-center gap-3.5">
               <div className="p-2.5 rounded-2xl bg-amber-400 text-zinc-950 shrink-0">
@@ -1438,6 +1367,7 @@ export default function App() {
             </div>
           )}
 
+          {/* BACHECA COMUNICAZIONI STUDIO (A COMPARSA: VISIBILE SOLO SE IL COACH SCRIVE UN AVVISO) */}
           {activeAnnouncement && (
             <div className="bg-zinc-900/95 border border-amber-500/45 rounded-2xl p-4 shadow-lg flex items-start gap-3">
               <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
@@ -1793,6 +1723,7 @@ export default function App() {
                     )}
                   </div>
 
+                  {/* VISTA CONFRONTO MULTIPLO (FINO A 4 CHECK AFFIANCATI) */}
                   {photoCompareMode && myChecks.length >= 2 && (
                     <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3 space-y-3">
                       <div className="flex items-center justify-between gap-2">
@@ -1846,9 +1777,13 @@ export default function App() {
                           );
                         })}
                       </div>
+                      <p className="text-[10px] text-zinc-500 text-center">
+                        Tocca qualsiasi foto per ingrandirla a schermo intero.
+                      </p>
                     </div>
                   )}
 
+                  {/* ELENCO DETTAGLIATO DI TUTTI I CHECK PASSATI */}
                   <div className="space-y-3">
                     {myChecks.map((chk) => (
                       <div key={chk.id} className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
@@ -1965,8 +1900,10 @@ export default function App() {
             </div>
           )}
 
+          {/* NUOVA 4ª SCHEDA ATLETA: BONUS & RIEPILOGO MENSILE */}
           {clientTab === 'bonus' && (
             <div className="space-y-5">
+              {/* RIEPILOGO MENSILE STILE SPOTIFY WRAPPED */}
               <div className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950/35 rounded-3xl border border-amber-500/40 p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2034,6 +1971,7 @@ export default function App() {
                 </div>
               </div>
 
+              {/* PROGRAMMA PORTA UN'AMICA / UN AMICO */}
               <div className="bg-zinc-900/95 rounded-3xl border border-zinc-800 p-5 shadow-xl space-y-4">
                 <div className="flex items-start gap-3">
                   <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
@@ -2146,11 +2084,7 @@ export default function App() {
     );
   }
 
-  // PREPARAZIONE VARIABILI PER AREA COACH (STUDIO + NOI DUE)
-  const activeClient = studioClients.find((c) => c.id === activeClientId) || studioClients[0];
-  const activePersonalProfile =
-    personalProfiles.find((p) => p.id === activePersonalId) || personalProfiles[0];
-
+  const activeClient = clients.find((c) => c.id === activeClientId) || clients[0];
   const dayAppointments = appointments
     .filter((a) => a.date === selectedDate)
     .sort((a, b) => a.time.localeCompare(b.time));
@@ -2168,7 +2102,8 @@ export default function App() {
     setCalendarMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
-  const upcomingBirthdays = studioClients
+  // Compleanni in arrivo entro 3 giorni per la Dashboard Coach
+  const upcomingBirthdays = clients
     .map((c) => {
       const info = getUpcomingBirthdayInfo(c.birthDate);
       return info && info.daysLeft <= 3 ? { client: c, ...info } : null;
@@ -2176,6 +2111,7 @@ export default function App() {
     .filter(Boolean)
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
+  // STATISTICHE LIVE PER LA DASHBOARD COACH
   const activeValidAppointments = appointments.filter(
     (a) => a.status !== 'cancelled' && a.status !== 'late_cancelled'
   );
@@ -2217,30 +2153,28 @@ export default function App() {
     showToast('Registro attività svuotato.');
   };
 
+  // Calcolo live per la scheda Bilanciere
   const targetCalculatedKg = Math.round(((Number(baseLoadKg) || 0) * selectedPct) / 100 * 4) / 4;
   const barbellResult = calculateBarbellPlates(targetCalculatedKg, barWeight);
 
-  const subjectHistory = targetSubject
-    ? history.filter((h) => h.clientId === targetSubject.id).sort((a, b) => b.date.localeCompare(a.date))
-    : [];
-  const subjectExerciseNames = Array.from(new Set(subjectHistory.map((h) => h.exerciseName)));
-  const subjectChecksChronological = targetSubject
-    ? [...(targetSubject.checkIns || [])].slice(0, 4).reverse()
+  const activeClientHistory = activeClient
+    ? history.filter((h) => h.clientId === activeClient.id).sort((a, b) => b.date.localeCompare(a.date))
     : [];
 
+  const activeClientExerciseNames = Array.from(new Set(activeClientHistory.map((h) => h.exerciseName)));
   const activeBilling = activeClient?.billing || null;
   const activeBillingOverdue =
     activeBilling && !activeBilling.paid && activeBilling.dueDate && activeBilling.dueDate < getTodayStr(0);
 
-  const totalPaidAmount = studioClients.reduce(
+  const totalPaidAmount = clients.reduce(
     (sum, c) => (c.billing && c.billing.paid ? sum + (Number(c.billing.amount) || 0) : sum),
     0
   );
-  const totalUnpaidAmount = studioClients.reduce(
+  const totalUnpaidAmount = clients.reduce(
     (sum, c) => (c.billing && !c.billing.paid && Number(c.billing.amount) > 0 ? sum + (Number(c.billing.amount) || 0) : sum),
     0
   );
-  const clientsToCollect = studioClients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
+  const clientsToCollect = clients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
 
   const handleSavePrivateCoachDetails = async () => {
     if (!activeClient) return;
@@ -2250,14 +2184,6 @@ export default function App() {
       birthDate: birthDateDraft
     });
     showToast('Promemoria privato e compleanno salvati!');
-  };
-
-  const handleSavePersonalProfileName = async (e) => {
-    e.preventDefault();
-    if (!activePersonalProfile || !personalNameDraft.trim()) return;
-    await saveClientData({ ...activePersonalProfile, name: personalNameDraft.trim() });
-    setEditingPersonalName(false);
-    showToast('Nome aggiornato!');
   };
 
   const handleSaveStudioAnnouncement = async (e) => {
@@ -2294,8 +2220,8 @@ export default function App() {
   };
 
   const handleUpdateWeight = async (workoutId, exerciseId, delta) => {
-    if (!targetSubject) return;
-    const updatedWorkouts = targetSubject.workouts.map((w) => {
+    if (!activeClient) return;
+    const updatedWorkouts = activeClient.workouts.map((w) => {
       if (w.id !== workoutId) return w;
       return {
         ...w,
@@ -2306,44 +2232,44 @@ export default function App() {
         })
       };
     });
-    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
+    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
   };
 
   const handleDeleteExercise = async (workoutId, exerciseId) => {
-    if (!targetSubject) return;
-    const updatedWorkouts = targetSubject.workouts.map((w) => {
+    if (!activeClient) return;
+    const updatedWorkouts = activeClient.workouts.map((w) => {
       if (w.id !== workoutId) return w;
       return {
         ...w,
         exercises: w.exercises.filter((ex) => ex.id !== exerciseId)
       };
     });
-    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
+    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
     showToast('Esercizio rimosso.');
   };
 
   const handleDeleteWorkoutDay = async (workoutId) => {
-    if (!targetSubject) return;
-    if ((targetSubject.workouts || []).length <= 1) {
+    if (!activeClient) return;
+    if ((activeClient.workouts || []).length <= 1) {
       showToast('Deve rimanere almeno un giorno di scheda.');
       return;
     }
-    const updatedWorkouts = targetSubject.workouts.filter((w) => w.id !== workoutId);
-    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
+    const updatedWorkouts = activeClient.workouts.filter((w) => w.id !== workoutId);
+    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
     showToast('Giorno rimosso.');
   };
 
   const handleAddWorkoutDay = async (e) => {
     e.preventDefault();
-    if (!targetSubject || !newDayName.trim()) return;
+    if (!activeClient || !newDayName.trim()) return;
     const nextDay = {
       id: 'w_' + Date.now(),
       dayName: newDayName.trim(),
       exercises: []
     };
     await saveClientData({
-      ...targetSubject,
-      workouts: [...(targetSubject.workouts || []), nextDay]
+      ...activeClient,
+      workouts: [...(activeClient.workouts || []), nextDay]
     });
     setNewDayName('');
     setShowAddDayModal(false);
@@ -2352,7 +2278,7 @@ export default function App() {
 
   const handlePasteWorkoutSubmit = async (e) => {
     e.preventDefault();
-    if (!targetSubject || !pastedText.trim()) return;
+    if (!activeClient || !pastedText.trim()) return;
 
     const lines = pastedText
       .split('\n')
@@ -2362,9 +2288,9 @@ export default function App() {
     const dayHeaderRegex = /^(?:giorno|allenamento|seduta|scheda|day)\s+[a-z0-9]+/i;
     const hasMultipleDays = lines.filter((l) => dayHeaderRegex.test(l)).length >= 2;
 
-    let nextArchives = [...(targetSubject.archivedWorkouts || [])];
-    if (replaceExistingOnPaste && archiveBeforePaste && (targetSubject.workouts || []).length > 0) {
-      nextArchives = [buildArchiveSnapshot(targetSubject), ...nextArchives];
+    let nextArchives = [...(activeClient.archivedWorkouts || [])];
+    if (replaceExistingOnPaste && archiveBeforePaste && (activeClient.workouts || []).length > 0) {
+      nextArchives = [buildArchiveSnapshot(activeClient), ...nextArchives];
     }
 
     if (hasMultipleDays) {
@@ -2386,15 +2312,15 @@ export default function App() {
 
       const finalWorkouts = replaceExistingOnPaste
         ? parsedDays
-        : [...(targetSubject.workouts || []), ...parsedDays];
+        : [...(activeClient.workouts || []), ...parsedDays];
 
-      await saveClientData({ ...targetSubject, workouts: finalWorkouts, archivedWorkouts: nextArchives });
+      await saveClientData({ ...activeClient, workouts: finalWorkouts, archivedWorkouts: nextArchives });
       showToast(`Importati ${parsedDays.length} giorni${replaceExistingOnPaste && archiveBeforePaste ? ' (vecchia scheda archiviata)' : ''}!`);
     } else {
       const exerciseLines = lines.filter((l, idx) => !(idx === 0 && dayHeaderRegex.test(l)));
       const newExercises = exerciseLines.map((line, idx) => parseExerciseLine(line, idx));
 
-      const updatedWorkouts = (targetSubject.workouts || []).map((w) => {
+      const updatedWorkouts = (activeClient.workouts || []).map((w) => {
         if (w.id !== pasteModalWorkoutId) return w;
         return {
           ...w,
@@ -2402,7 +2328,7 @@ export default function App() {
         };
       });
 
-      await saveClientData({ ...targetSubject, workouts: updatedWorkouts, archivedWorkouts: nextArchives });
+      await saveClientData({ ...activeClient, workouts: updatedWorkouts, archivedWorkouts: nextArchives });
       showToast(`Importati ${newExercises.length} esercizi${replaceExistingOnPaste && archiveBeforePaste ? ' (vecchia scheda archiviata)' : ''}!`);
     }
 
@@ -2411,20 +2337,20 @@ export default function App() {
   };
 
   const handleSaveWorkoutSession = async (workout) => {
-    if (!targetSubject) return;
+    if (!activeClient) return;
     const today = getTodayStr(0);
     for (const ex of workout.exercises) {
       const recorded = normalizeSetReps(ex).filter((r) => String(r).trim() !== '');
       const repsSummary = recorded.length > 0 ? recorded.join('-') : ex.reps;
       await logHistoryEntry({
-        clientId: targetSubject.id,
+        clientId: activeClient.id,
         exerciseName: ex.name,
         weight: Number(ex.weight),
         reps: repsSummary,
         date: today
       });
     }
-    showToast(`Carichi e colpi salvati nello storico di ${targetSubject.name}!`);
+    showToast(`Carichi e colpi salvati nello storico di ${activeClient.name}!`);
   };
 
   const handleCreateClient = async (e) => {
@@ -2480,7 +2406,7 @@ export default function App() {
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', id), created);
       if (newClientForm.referredByClientId) {
-        const refClient = studioClients.find((c) => c.id === newClientForm.referredByClientId);
+        const refClient = clients.find((c) => c.id === newClientForm.referredByClientId);
         if (refClient) {
           await handleValidateReferralBonus(refClient);
         }
@@ -2499,7 +2425,7 @@ export default function App() {
 
   const handleCreateAppointment = async (e) => {
     e.preventDefault();
-    const client = studioClients.find((c) => c.id === newApptForm.clientId) || studioClients[0];
+    const client = clients.find((c) => c.id === newApptForm.clientId) || clients[0];
     if (!client) return;
     await addAppointment({
       clientId: client.id,
@@ -2515,9 +2441,9 @@ export default function App() {
 
   const handleAddExercise = async (e) => {
     e.preventDefault();
-    if (!targetSubject || !showAddExerciseModal || !newExForm.name) return;
+    if (!activeClient || !showAddExerciseModal || !newExForm.name) return;
     const count = getSetsCount(newExForm.sets);
-    const updatedWorkouts = targetSubject.workouts.map((w) => {
+    const updatedWorkouts = activeClient.workouts.map((w) => {
       if (w.id !== showAddExerciseModal) return w;
       return {
         ...w,
@@ -2527,7 +2453,7 @@ export default function App() {
         ]
       };
     });
-    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
+    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
     setNewExForm({ name: '', sets: '4', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
     setShowAddExerciseModal(null);
     showToast('Esercizio aggiunto alla scheda!');
@@ -2577,6 +2503,10 @@ export default function App() {
     });
   };
 
+  const activeClientChecksChronological = activeClient
+    ? [...(activeClient.checkIns || [])].slice(0, 4).reverse()
+    : [];
+
   return (
     <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 pb-24">
       {toast && (
@@ -2595,8 +2525,8 @@ export default function App() {
         </div>
       )}
 
-      <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-5 pb-4">
-        <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
+        <div className="max-w-2xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <BRLMonogramLogo className="w-11 h-11 shrink-0 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.15)]" />
             <div>
@@ -2606,387 +2536,27 @@ export default function App() {
               </p>
             </div>
           </div>
-
-          <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-2xl">
+          {todayLogsCount > 0 && (
             <button
-              type="button"
-              onClick={() => setCoachMode('studio')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
-                coachMode === 'studio'
-                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 shadow'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
+              onClick={() => setCoachTab('dashboard')}
+              className="bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5"
             >
-              Studio
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              {todayLogsCount} eventi oggi
             </button>
-            <button
-              type="button"
-              onClick={() => setCoachMode('personal')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition ${
-                coachMode === 'personal'
-                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 shadow'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Heart className="w-3.5 h-3.5" /> Noi Due
-            </button>
-          </div>
+          )}
         </div>
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
-        {coachMode === 'personal' && activePersonalProfile && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              {personalProfiles.map((prof) => (
-                <button
-                  key={prof.id}
-                  type="button"
-                  onClick={() => {
-                    setActivePersonalId(prof.id);
-                    setEditingPersonalName(false);
-                  }}
-                  className={`flex-1 py-3 px-4 rounded-2xl text-xs font-extrabold border transition flex items-center justify-center gap-2 ${
-                    activePersonalProfile.id === prof.id
-                      ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow-lg shadow-amber-500/20'
-                      : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-                  }`}
-                >
-                  <Dumbbell className="w-4 h-4" />
-                  {prof.name}
-                </button>
-              ))}
-            </div>
-
-            <div className="bg-zinc-900/95 rounded-3xl border border-amber-500/30 p-4 shadow-xl space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {editingPersonalName ? (
-                  <form onSubmit={handleSavePersonalProfileName} className="flex items-center gap-2 flex-1">
-                    <input
-                      autoFocus
-                      value={personalNameDraft}
-                      onChange={(e) => setPersonalNameDraft(e.target.value)}
-                      className="flex-1 bg-zinc-950 border border-amber-400 text-white rounded-xl px-3 py-1.5 text-sm font-bold"
-                    />
-                    <button
-                      type="submit"
-                      className="bg-amber-400 text-zinc-950 text-xs font-extrabold px-3 py-1.5 rounded-xl"
-                    >
-                      Salva
-                    </button>
-                  </form>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-extrabold text-base text-white">{activePersonalProfile.name}</h2>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPersonalNameDraft(activePersonalProfile.name);
-                        setEditingPersonalName(true);
-                      }}
-                      className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-amber-400"
-                      title="Rinomina profilo"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-full">
-                  Area Personale Riservata
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => setShowCheckInModal(true)}
-                  className="text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                >
-                  <Camera className="w-3.5 h-3.5" /> Check Foto & Misure ({(activePersonalProfile.checkIns || []).length})
-                </button>
-                <button
-                  onClick={() => {
-                    setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
-                    setShowArchiveModal(true);
-                  }}
-                  className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                >
-                  <Archive className="w-3.5 h-3.5 text-amber-400" /> Archivia Scheda
-                </button>
-                <button
-                  onClick={() => {
-                    setSelectedExerciseFilter('ALL');
-                    setShowCoachHistoryModal(true);
-                  }}
-                  className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                >
-                  <History className="w-3.5 h-3.5 text-amber-400" /> Storico & Record ({subjectHistory.length})
-                </button>
-              </div>
-            </div>
-
-            {(activePersonalProfile.checkIns || []).length > 0 && (
-              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-                <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
-                  <Ruler className="w-4 h-4" /> I Nostri Check Salvati ({activePersonalProfile.checkIns.length})
-                </h3>
-                <div className="space-y-2.5">
-                  {activePersonalProfile.checkIns.map((chk) => (
-                    <div key={chk.id} className="bg-zinc-950 rounded-xl p-3 border border-zinc-800 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-white">
-                          {formatDateIt(chk.date)} {chk.weightKg ? `• ${chk.weightKg} kg` : ''}
-                        </span>
-                        <button
-                          onClick={() => handleDeleteCheckIn(activePersonalProfile, chk.id)}
-                          className="text-zinc-500 hover:text-rose-400 p-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      {(chk.photoFront || chk.photoSide || chk.photoBack) && (
-                        <div className="grid grid-cols-3 gap-2">
-                          {chk.photoFront && (
-                            <img
-                              src={chk.photoFront}
-                              alt="Frontale"
-                              onClick={() => setLightboxImg(chk.photoFront)}
-                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
-                            />
-                          )}
-                          {chk.photoSide && (
-                            <img
-                              src={chk.photoSide}
-                              alt="Profilo"
-                              onClick={() => setLightboxImg(chk.photoSide)}
-                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
-                            />
-                          )}
-                          {chk.photoBack && (
-                            <img
-                              src={chk.photoBack}
-                              alt="Posteriore"
-                              onClick={() => setLightboxImg(chk.photoBack)}
-                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
-                            />
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {(activePersonalProfile.workouts || []).map((w) => (
-              <div key={w.id} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 shadow-xl overflow-hidden">
-                <div className="bg-zinc-950 border-b border-zinc-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-bold text-sm text-white">{w.dayName}</h3>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => {
-                        setPasteModalWorkoutId(w.id);
-                        setPastedText('');
-                      }}
-                      className="text-xs bg-amber-400 hover:bg-amber-300 text-zinc-950 px-2.5 py-1 rounded-lg font-extrabold flex items-center gap-1"
-                    >
-                      <ClipboardPaste className="w-3.5 h-3.5" /> Incolla Testo
-                    </button>
-                    <button
-                      onClick={() => setShowAddExerciseModal(w.id)}
-                      className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Esercizio
-                    </button>
-                    {(activePersonalProfile.workouts || []).length > 1 && (
-                      <button
-                        onClick={() => handleDeleteWorkoutDay(w.id)}
-                        className="p-1 text-zinc-500 hover:text-rose-400"
-                        title="Elimina Giorno"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="divide-y divide-zinc-800/80">
-                  {w.exercises.map((ex) => {
-                    const seriesArr = normalizeSetReps(ex);
-                    const videoLink = findVideoForExercise(ex);
-                    return (
-                      <div key={ex.id} className="p-4 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-bold text-sm text-white">{ex.name}</p>
-                              {videoLink && (
-                                <a
-                                  href={videoLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full"
-                                >
-                                  <Play className="w-3 h-3 fill-amber-400" /> Video
-                                </a>
-                              )}
-                            </div>
-                            <p className="text-xs text-zinc-400">
-                              Target: {ex.sets} × {ex.reps} • Rec. {ex.rest}
-                            </p>
-                            {ex.note && <p className="text-[11px] text-amber-400/90 mt-0.5">{ex.note}</p>}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-lg font-extrabold text-amber-400">{ex.weight} kg</span>
-                            <button
-                              onClick={() => handleDeleteExercise(w.id, ex.id)}
-                              className="p-1.5 text-zinc-600 hover:text-rose-400 rounded-lg"
-                              title="Rimuovi esercizio"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="bg-zinc-950/80 rounded-xl p-2.5 border border-zinc-800/80">
-                          <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
-                            Colpi effettuati per singola serie:
-                          </p>
-                          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                            {seriesArr.map((val, sIdx) => (
-                              <div key={sIdx} className="flex flex-col items-center">
-                                <span className="text-[10px] font-bold text-zinc-500 mb-0.5">
-                                  S{sIdx + 1}
-                                </span>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  placeholder={String(ex.reps).split('-')[0]}
-                                  value={val}
-                                  onChange={(e) =>
-                                    handleUpdateSetRep(activePersonalProfile, w.id, ex.id, sIdx, e.target.value)
-                                  }
-                                  className="w-full text-center bg-zinc-900 border border-zinc-700 rounded-lg py-1 text-xs font-bold text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
-                                />
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                          <span className="text-[11px] text-zinc-500">Aggiorna carico:</span>
-                          <div className="flex items-center gap-1.5">
-                            {[-2.5, -1, +1, +2.5].map((delta) => (
-                              <button
-                                key={delta}
-                                onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                  delta > 0
-                                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 active:bg-amber-500/25'
-                                    : 'bg-zinc-950 border-zinc-800 text-zinc-300 active:bg-zinc-800'
-                                }`}
-                              >
-                                {delta > 0 ? `+${delta}` : delta}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="p-3 bg-zinc-950 border-t border-zinc-800">
-                  <button
-                    onClick={() => handleSaveWorkoutSession(w)}
-                    className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 text-xs font-extrabold py-3 rounded-xl shadow-lg shadow-amber-500/15 transition"
-                  >
-                    Salva Allenamento & Aggiorna Storico
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            <button
-              onClick={() => setShowAddDayModal(true)}
-              className="w-full py-3 rounded-2xl border-2 border-dashed border-zinc-700 text-zinc-400 hover:border-amber-400 hover:text-amber-400 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-            >
-              <Plus className="w-4 h-4" /> Aggiungi Giorno di Scheda (es. Giorno B / C)
-            </button>
-
-            {(activePersonalProfile.archivedWorkouts || []).length > 0 && (
-              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-                <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
-                  <Archive className="w-4 h-4 text-amber-400" />
-                  Schede Archiviate ({activePersonalProfile.archivedWorkouts.length})
-                </h3>
-                <div className="divide-y divide-zinc-800">
-                  {activePersonalProfile.archivedWorkouts.map((arch) => {
-                    const isOpen = expandedArchiveId === arch.id;
-                    return (
-                      <div key={arch.id} className="py-2.5 first:pt-0 last:pb-0">
-                        <div className="flex items-center justify-between">
-                          <button
-                            onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
-                            className="text-left"
-                          >
-                            <p className="text-xs font-bold text-white">{arch.title}</p>
-                            <p className="text-[11px] text-zinc-500">
-                              Salvata il {formatDateIt(arch.archivedDate)} • {(arch.workouts || []).length} giorni
-                            </p>
-                          </button>
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
-                              className="text-xs font-semibold text-amber-400"
-                            >
-                              {isOpen ? 'Chiudi' : 'Apri'}
-                            </button>
-                            <button
-                              onClick={() => handleDeleteArchive(activePersonalProfile, arch.id)}
-                              className="p-1 text-zinc-500 hover:text-rose-400"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        {isOpen && (
-                          <div className="mt-2.5 space-y-2.5 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
-                            {(arch.workouts || []).map((aw) => (
-                              <div key={aw.id}>
-                                <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
-                                <ul className="space-y-1">
-                                  {(aw.exercises || []).map((aex) => (
-                                    <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
-                                      <span>
-                                        • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
-                                      </span>
-                                      <span className="font-bold text-white">{aex.weight} kg</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* AREA STUDIO (AGENDA, ATLETE, VIDEO, DASHBOARD, BILANCIERE, ORARI) */}
-        {coachMode === 'studio' && coachTab === 'agenda' && (
+        {coachTab === 'agenda' && (
           <div className="space-y-4">
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
                   <Wallet className="w-4 h-4" /> Controllo Economico Mensile
                 </span>
-                <span className="text-[11px] text-zinc-400">{studioClients.length} atlete</span>
+                <span className="text-[11px] text-zinc-400">{clients.length} atlete</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -3160,10 +2730,10 @@ export default function App() {
               <button
                 onClick={() => {
                   setNewApptForm({
-                    clientId: studioClients[0]?.id || '',
+                    clientId: clients[0]?.id || '',
                     date: selectedDate,
                     time: '10:00',
-                    workoutDay: studioClients[0]?.workouts?.[0]?.dayName || ''
+                    workoutDay: clients[0]?.workouts?.[0]?.dayName || ''
                   });
                   setShowNewApptModal(true);
                 }}
@@ -3260,10 +2830,10 @@ export default function App() {
           </div>
         )}
 
-        {coachMode === 'studio' && coachTab === 'clients' && (
+        {coachTab === 'clients' && (
           <div className="space-y-4">
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {studioClients.map((c) => {
+              {clients.map((c) => {
                 const unpaid = c.billing && c.billing.amount > 0 && !c.billing.paid;
                 return (
                   <button
@@ -3324,6 +2894,7 @@ export default function App() {
                   </div>
 
                   <div className="p-4 space-y-3">
+                    {/* PROMEMORIA PRIVATO COACH + COMPLEANNO RISERVATO */}
                     <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
@@ -3367,6 +2938,7 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* PROGRAMMA PORTA UN'AMICA - CONVALIDA COACH */}
                     <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <Gift className="w-4 h-4 text-amber-400 shrink-0" />
@@ -3510,7 +3082,7 @@ export default function App() {
                         }}
                         className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
-                        <History className="w-3.5 h-3.5 text-amber-400" /> Storico Carichi ({subjectHistory.length})
+                        <History className="w-3.5 h-3.5 text-amber-400" /> Storico Carichi ({activeClientHistory.length})
                       </button>
                     </div>
                   </div>
@@ -3542,7 +3114,7 @@ export default function App() {
                       <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-bold text-amber-400">
-                            Confronto fino a {subjectChecksChronological.length} check:
+                            Confronto fino a {activeClientChecksChronological.length} check:
                           </span>
                           <div className="flex gap-1">
                             {[
@@ -3566,8 +3138,8 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className={`grid gap-2 ${subjectChecksChronological.length >= 3 ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2'}`}>
-                          {subjectChecksChronological.map((chk) => {
+                        <div className={`grid gap-2 ${activeClientChecksChronological.length >= 3 ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2'}`}>
+                          {activeClientChecksChronological.map((chk) => {
                             const imgSrc = chk[photoCompareAngle] || chk.photoFront || chk.photoSide || chk.photoBack;
                             return (
                               <div key={chk.id} className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
@@ -3863,7 +3435,7 @@ export default function App() {
           </div>
         )}
 
-        {coachMode === 'studio' && coachTab === 'videos' && (
+        {coachTab === 'videos' && (
           <div className="space-y-4">
             <form onSubmit={handleAddVideoToLibrary} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
               <div>
@@ -3967,8 +3539,9 @@ export default function App() {
           </div>
         )}
 
-        {coachMode === 'studio' && coachTab === 'dashboard' && (
+        {coachTab === 'dashboard' && (
           <div className="space-y-4">
+            {/* AVVISO COMPLEANNI IN ARRIVO ENTRO 3 GIORNI */}
             {upcomingBirthdays.length > 0 && (
               <div className="bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-zinc-900 border border-amber-400/45 rounded-2xl p-4 shadow-lg space-y-2">
                 <div className="flex items-center gap-2">
@@ -4176,7 +3749,7 @@ export default function App() {
           </div>
         )}
 
-        {coachMode === 'studio' && coachTab === 'barbell' && (
+        {coachTab === 'barbell' && (
           <div className="space-y-4">
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-4">
               <div>
@@ -4344,8 +3917,9 @@ export default function App() {
           </div>
         )}
 
-        {coachMode === 'studio' && coachTab === 'settings' && (
+        {coachTab === 'settings' && (
           <div className="space-y-4">
+            {/* BACHECA COMUNICAZIONI A COMPARSA */}
             <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
               <div>
                 <h2 className="font-bold text-sm text-white flex items-center gap-2">
@@ -4567,70 +4141,68 @@ export default function App() {
         )}
       </main>
 
-      {coachMode === 'studio' && (
-        <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-1 py-2.5 flex justify-around items-center z-40">
-          <button
-            onClick={() => setCoachTab('agenda')}
-            className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-              coachTab === 'agenda' ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            <CalendarIcon className="w-5 h-5" />
-            Agenda
-          </button>
-          <button
-            onClick={() => setCoachTab('clients')}
-            className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-              coachTab === 'clients' ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            <Users className="w-5 h-5" />
-            Atlete
-          </button>
-          <button
-            onClick={() => setCoachTab('videos')}
-            className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-              coachTab === 'videos' ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            <Video className="w-5 h-5" />
-            Video
-          </button>
-          <button
-            onClick={() => setCoachTab('dashboard')}
-            className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-              coachTab === 'dashboard' ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            <Activity className="w-5 h-5" />
-            Dashboard
-          </button>
-          <button
-            onClick={() => setCoachTab('barbell')}
-            className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-              coachTab === 'barbell' ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            <Scale className="w-5 h-5" />
-            Bilanciere
-          </button>
-          <button
-            onClick={() => setCoachTab('settings')}
-            className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-              coachTab === 'settings' ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            <Settings className="w-5 h-5" />
-            Orari
-          </button>
-        </nav>
-      )}
+      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-1 py-2.5 flex justify-around items-center z-40">
+        <button
+          onClick={() => setCoachTab('agenda')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'agenda' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <CalendarIcon className="w-5 h-5" />
+          Agenda
+        </button>
+        <button
+          onClick={() => setCoachTab('clients')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'clients' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Users className="w-5 h-5" />
+          Atlete
+        </button>
+        <button
+          onClick={() => setCoachTab('videos')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'videos' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Video className="w-5 h-5" />
+          Video
+        </button>
+        <button
+          onClick={() => setCoachTab('dashboard')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'dashboard' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Activity className="w-5 h-5" />
+          Dashboard
+        </button>
+        <button
+          onClick={() => setCoachTab('barbell')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'barbell' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Scale className="w-5 h-5" />
+          Bilanciere
+        </button>
+        <button
+          onClick={() => setCoachTab('settings')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+            coachTab === 'settings' ? 'text-amber-400' : 'text-zinc-500'
+          }`}
+        >
+          <Settings className="w-5 h-5" />
+          Orari
+        </button>
+      </nav>
 
-      {showCheckInModal && targetSubject && (
+      {showCheckInModal && activeClient && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <form onSubmit={handleSaveCheckIn} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-3.5 max-h-[90vh] overflow-y-auto shadow-2xl">
             <div>
-              <h3 className="font-bold text-lg text-white">Check Foto 360° & Misure — {targetSubject.name}</h3>
+              <h3 className="font-bold text-lg text-white">Check Foto 360° & Misure — {activeClient.name}</h3>
               <p className="text-xs text-zinc-400 mt-0.5">
                 Carica le foto Frontale, Profilo e Posteriore insieme alle misure corporee.
               </p>
@@ -4736,7 +4308,7 @@ export default function App() {
             </div>
 
             <input
-              placeholder="Note check (es. Ottima ricomposizione)"
+              placeholder="Commento coach (es. Ottima ricomposizione su fianchi e glutei)"
               value={checkInForm.note}
               onChange={(e) => setCheckInForm({ ...checkInForm, note: e.target.value })}
               className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs"
@@ -4838,13 +4410,13 @@ export default function App() {
         </div>
       )}
 
-      {showArchiveModal && targetSubject && (
+      {showArchiveModal && activeClient && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <form onSubmit={handleArchiveCurrentPlan} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div>
               <h3 className="font-bold text-lg text-white">Archivia Scheda Attuale</h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Salva una copia completa della scheda attuale di <strong className="text-white">{targetSubject.name}</strong> nello storico.
+                Salva una copia completa della scheda attuale di <strong className="text-white">{activeClient.name}</strong> nello storico.
               </p>
             </div>
             <input
@@ -4866,11 +4438,11 @@ export default function App() {
         </div>
       )}
 
-      {showCoachHistoryModal && targetSubject && (
+      {showCoachHistoryModal && activeClient && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] flex flex-col shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg text-white">Storico Carichi — {targetSubject.name}</h3>
+              <h3 className="font-bold text-lg text-white">Storico Carichi — {activeClient.name}</h3>
               <button onClick={() => setShowCoachHistoryModal(false)} className="text-xs text-zinc-400 font-semibold">
                 Chiudi
               </button>
@@ -4881,19 +4453,19 @@ export default function App() {
               onChange={(e) => setSelectedExerciseFilter(e.target.value)}
               className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs font-semibold focus:outline-none"
             >
-              <option value="ALL">Tutti gli esercizi ({subjectHistory.length} registrazioni)</option>
-              {subjectExerciseNames.map((name) => (
+              <option value="ALL">Tutti gli esercizi ({activeClientHistory.length} registrazioni)</option>
+              {activeClientExerciseNames.map((name) => (
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
 
             <div className="overflow-y-auto space-y-2 pr-1 flex-1">
-              {subjectHistory.length === 0 ? (
+              {activeClientHistory.length === 0 ? (
                 <p className="text-xs text-zinc-500 py-4 text-center">
                   Nessun carico ancora salvato.
                 </p>
               ) : (
-                subjectHistory
+                activeClientHistory
                   .filter((h) => selectedExerciseFilter === 'ALL' || h.exerciseName === selectedExerciseFilter)
                   .map((h) => (
                     <div key={h.id} className="flex items-center justify-between bg-zinc-950 border border-zinc-800 p-3 rounded-xl text-xs">
@@ -5031,7 +4603,7 @@ export default function App() {
                 className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
               >
                 <option value="">Nessun codice invito</option>
-                {studioClients.map((c) => (
+                {clients.map((c) => (
                   <option key={c.id} value={c.id}>
                     Invitata da {c.name} ({getClientReferralCode(c)}) — accredita +1 seduta omaggio
                   </option>
@@ -5063,7 +4635,7 @@ export default function App() {
               onChange={(e) => setNewApptForm({ ...newApptForm, clientId: e.target.value })}
               className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none"
             >
-              {studioClients.map((c) => (
+              {clients.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>

@@ -52,7 +52,9 @@ import {
   Gift,
   Cake,
   Megaphone,
-  Columns
+  Columns,
+  Heart,
+  Pencil
 } from 'lucide-react';
 import { firebaseConfig } from './firebaseConfig';
 
@@ -259,7 +261,6 @@ const normalizeSetReps = (ex) => {
   return Array.from({ length: count }, (_, i) => (existing[i] !== undefined ? existing[i] : ''));
 };
 
-// Compressione ottimizzata (400px, qualità 0.54) per consentire molti check foto nel tempo
 const compressImageFile = (file, maxWidth = 400, quality = 0.54) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -280,6 +281,57 @@ const compressImageFile = (file, maxWidth = 400, quality = 0.54) =>
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+
+const PERSONAL_PROFILES_SEED = [
+  {
+    id: 'personal_coach',
+    isCoachPersonal: true,
+    name: 'Coach (Io)',
+    password: '',
+    goal: 'Programmazione Personale Forza & Ipertrofia',
+    notes: '',
+    coachPrivateNote: '',
+    birthDate: '',
+    referralsCount: 0,
+    referralBonusSessions: 0,
+    billing: null,
+    checkIns: [],
+    archivedWorkouts: [],
+    workouts: [
+      {
+        id: 'pw_coach_1',
+        dayName: 'Giorno A — Spinta / Upper',
+        exercises: [
+          { id: 'pe_c1', name: 'Panca Piana Bilanciere', sets: '4', reps: '8', weight: 70, rest: '90s', note: '', setReps: ['', '', '', ''] }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'personal_partner',
+    isCoachPersonal: true,
+    name: 'Compagna',
+    password: '',
+    goal: 'Programmazione Personale Glutei & Tonificazione',
+    notes: '',
+    coachPrivateNote: '',
+    birthDate: '',
+    referralsCount: 0,
+    referralBonusSessions: 0,
+    billing: null,
+    checkIns: [],
+    archivedWorkouts: [],
+    workouts: [
+      {
+        id: 'pw_part_1',
+        dayName: 'Giorno A — Lower & Glutei',
+        exercises: [
+          { id: 'pe_p1', name: 'Hip Thrust Bilanciere', sets: '4', reps: '10', weight: 80, rest: '90s', note: '', setReps: ['', '', '', ''] }
+        ]
+      }
+    ]
+  }
+];
 
 const SEED_CLIENTS = [
   {
@@ -413,6 +465,11 @@ export default function App() {
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
 
+  const [coachMode, setCoachMode] = useState('studio');
+  const [activePersonalId, setActivePersonalId] = useState('personal_coach');
+  const [editingPersonalName, setEditingPersonalName] = useState(false);
+  const [personalNameDraft, setPersonalNameDraft] = useState('');
+
   const [coachTab, setCoachTab] = useState('agenda');
   const [clientTab, setClientTab] = useState('workout');
   const [selectedDate, setSelectedDate] = useState(getTodayStr(0));
@@ -467,7 +524,6 @@ export default function App() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [lightboxImg, setLightboxImg] = useState(null);
 
-  // Confronto fotografico multiplo (3-4 check affiancati)
   const [photoCompareMode, setPhotoCompareMode] = useState(true);
   const [photoCompareAngle, setPhotoCompareAngle] = useState('photoFront');
 
@@ -489,26 +545,19 @@ export default function App() {
   const [videoSearch, setVideoSearch] = useState('');
   const [dashFilter, setDashFilter] = useState('ALL');
 
-  // Stati per Promemoria Privato Coach & Compleanno Riservato
   const [privateNoteDraft, setPrivateNoteDraft] = useState('');
   const [birthDateDraft, setBirthDateDraft] = useState('');
-
-  // Bacheca Comunicazioni a comparsa
   const [announcementDraft, setAnnouncementDraft] = useState('');
 
-  // Stati per Gestione Ferie / Chiusure
   const [holidayForm, setHolidayForm] = useState({
     startDate: getTodayStr(0),
     endDate: getTodayStr(0),
     reason: 'Ferie / Chiusura Studio'
   });
 
-  // Stati per Calcolatore Bilanciere
   const [barWeight, setBarWeight] = useState(20);
   const [baseLoadKg, setBaseLoadKg] = useState(80);
   const [selectedPct, setSelectedPct] = useState(100);
-
-  // Mese selezionato per Riepilogo Wrapped Atleta
   const [wrappedMonth, setWrappedMonth] = useState(() => getTodayStr(0).slice(0, 7));
 
   const showToast = (msg) => {
@@ -591,10 +640,20 @@ export default function App() {
       const localLogs = JSON.parse(localStorage.getItem('fc_logs') || 'null');
 
       if (!localClients) {
-        localStorage.setItem('fc_clients', JSON.stringify(SEED_CLIENTS));
-        setClients(SEED_CLIENTS);
+        const initialAll = [...SEED_CLIENTS, ...PERSONAL_PROFILES_SEED];
+        localStorage.setItem('fc_clients', JSON.stringify(initialAll));
+        setClients(initialAll);
       } else {
-        setClients(localClients);
+        let merged = [...localClients];
+        for (const pSeed of PERSONAL_PROFILES_SEED) {
+          if (!merged.some((c) => c.id === pSeed.id)) {
+            merged.push(pSeed);
+          }
+        }
+        if (merged.length !== localClients.length) {
+          localStorage.setItem('fc_clients', JSON.stringify(merged));
+        }
+        setClients(merged);
         setAppointments(localAppts || []);
         setHistory(localHist || []);
         setActivityLogs(localLogs || []);
@@ -610,11 +669,17 @@ export default function App() {
 
     const unsubClients = onSnapshot(collection(db, 'artifacts', APP_ID, 'public', 'data', 'clients'), async (snap) => {
       if (snap.empty) {
-        for (const c of SEED_CLIENTS) {
+        for (const c of [...SEED_CLIENTS, ...PERSONAL_PROFILES_SEED]) {
           await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', c.id), c);
         }
       } else {
-        setClients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        for (const pSeed of PERSONAL_PROFILES_SEED) {
+          if (!list.some((c) => c.id === pSeed.id)) {
+            await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', pSeed.id), pSeed);
+          }
+        }
+        setClients(list);
       }
     });
 
@@ -652,17 +717,25 @@ export default function App() {
     };
   }, [userReady]);
 
+  const studioClients = clients.filter((c) => !c.isCoachPersonal && c.id !== 'personal_coach' && c.id !== 'personal_partner');
+  const personalProfiles = clients.filter((c) => c.isCoachPersonal || c.id === 'personal_coach' || c.id === 'personal_partner');
+
   useEffect(() => {
-    if (clients.length > 0 && !clients.find((c) => c.id === activeClientId)) {
-      setActiveClientId(clients[0].id);
+    if (studioClients.length > 0 && !studioClients.find((c) => c.id === activeClientId)) {
+      setActiveClientId(studioClients[0].id);
     }
   }, [clients]);
 
   useEffect(() => {
-    const found = clients.find((c) => c.id === activeClientId);
+    const found = studioClients.find((c) => c.id === activeClientId);
     setPrivateNoteDraft(found?.coachPrivateNote || '');
     setBirthDateDraft(found?.birthDate || '');
   }, [activeClientId, clients]);
+
+  const targetSubject =
+    coachMode === 'personal'
+      ? personalProfiles.find((p) => p.id === activePersonalId) || personalProfiles[0]
+      : studioClients.find((c) => c.id === activeClientId) || studioClients[0];
 
   const saveClientData = async (updatedClient) => {
     if (!isFirebaseConfigured) {
@@ -689,7 +762,7 @@ export default function App() {
 
   const handleSaveBilling = async (e) => {
     e.preventDefault();
-    if (!activeClient) return;
+    if (!targetSubject) return;
     const nextBilling = {
       lessonsCount: Number(billingForm.lessonsCount) || 0,
       lessonsUsed: Number(billingForm.lessonsUsed) || 0,
@@ -697,7 +770,7 @@ export default function App() {
       dueDate: billingForm.dueDate || getTodayStr(30),
       paid: Boolean(billingForm.paid)
     };
-    await saveClientData({ ...activeClient, billing: nextBilling });
+    await saveClientData({ ...targetSubject, billing: nextBilling });
     setShowBillingModal(false);
     showToast('Piano mensile aggiornato!');
   };
@@ -802,7 +875,7 @@ export default function App() {
 
   const handleSaveCheckIn = async (e) => {
     e.preventDefault();
-    if (!activeClient) return;
+    if (!targetSubject) return;
     const entry = {
       id: 'chk_' + Date.now(),
       date: checkInForm.date || getTodayStr(0),
@@ -815,8 +888,8 @@ export default function App() {
       photoSide: checkInForm.photoSide,
       photoBack: checkInForm.photoBack
     };
-    const nextChecks = [entry, ...(activeClient.checkIns || [])];
-    await saveClientData({ ...activeClient, checkIns: nextChecks });
+    const nextChecks = [entry, ...(targetSubject.checkIns || [])];
+    await saveClientData({ ...targetSubject, checkIns: nextChecks });
     setCheckInForm({
       date: getTodayStr(0),
       weightKg: '',
@@ -852,10 +925,10 @@ export default function App() {
 
   const handleArchiveCurrentPlan = async (e) => {
     e.preventDefault();
-    if (!activeClient) return;
-    const snap = buildArchiveSnapshot(activeClient, archiveTitle);
-    const nextArchives = [snap, ...(activeClient.archivedWorkouts || [])];
-    await saveClientData({ ...activeClient, archivedWorkouts: nextArchives });
+    if (!targetSubject) return;
+    const snap = buildArchiveSnapshot(targetSubject, archiveTitle);
+    const nextArchives = [snap, ...(targetSubject.archivedWorkouts || [])];
+    await saveClientData({ ...targetSubject, archivedWorkouts: nextArchives });
     setArchiveTitle('');
     setShowArchiveModal(false);
     showToast('Scheda salvata in archivio!');
@@ -885,7 +958,7 @@ export default function App() {
   };
 
   const handleDeleteClient = async (client) => {
-    if (clients.length <= 1) {
+    if (studioClients.length <= 1) {
       showToast('Crea prima almeno un’altra atleta per non svuotare la lista.');
       return;
     }
@@ -917,7 +990,7 @@ export default function App() {
       showToast('Lezione già completata e conteggiata.');
       return;
     }
-    const client = clients.find((c) => c.id === appt.clientId);
+    const client = studioClients.find((c) => c.id === appt.clientId);
     const shouldDeduct = window.confirm(
       `Confermi che ${appt.clientName} ha svolto la lezione delle ${appt.time}?\n\nPremendo OK verrà scalata 1 lezione dal suo pacchetto mensile.`
     );
@@ -1041,7 +1114,7 @@ export default function App() {
         setLoginError('Inserisci il tuo nome e cognome.');
         return;
       }
-      const client = clients.find((c) => c.name.trim().toLowerCase() === typedName);
+      const client = studioClients.find((c) => c.name.trim().toLowerCase() === typedName);
       if (!client) {
         setLoginError('Nome non trovato. Controlla di aver scritto nome e cognome corretti.');
         return;
@@ -1150,7 +1223,7 @@ export default function App() {
   const activeAnnouncement = (coachSettings.studioAnnouncement || '').trim();
 
   if (session.role === 'client') {
-    const me = clients.find((c) => c.id === session.clientId) || clients[0];
+    const me = studioClients.find((c) => c.id === session.clientId) || studioClients[0];
     if (!me) return null;
 
     const myAppointments = appointments
@@ -1184,7 +1257,6 @@ export default function App() {
         historyByExercise[h.exerciseName].push(h);
       });
 
-    // Calcoli per Riepilogo Mensile ("Wrapped")
     const [wYear, wMon] = wrappedMonth.split('-').map(Number);
     const wrappedMonthLabel = new Date(wYear, wMon - 1, 1).toLocaleDateString('it-IT', {
       month: 'long',
@@ -1350,7 +1422,6 @@ export default function App() {
         </header>
 
         <main className="max-w-lg mx-auto px-4 pt-5 space-y-5">
-          {/* BANNER AUGURI DI COMPLEANNO (SOLO NEL GIORNO ESATTO) */}
           {isMyBirthdayToday && (
             <div className="bg-gradient-to-r from-amber-500/25 via-amber-400/15 to-zinc-900 border border-amber-400/50 rounded-2xl p-4 shadow-xl flex items-center gap-3.5">
               <div className="p-2.5 rounded-2xl bg-amber-400 text-zinc-950 shrink-0">
@@ -1367,7 +1438,6 @@ export default function App() {
             </div>
           )}
 
-          {/* BACHECA COMUNICAZIONI STUDIO (A COMPARSA: VISIBILE SOLO SE IL COACH SCRIVE UN AVVISO) */}
           {activeAnnouncement && (
             <div className="bg-zinc-900/95 border border-amber-500/45 rounded-2xl p-4 shadow-lg flex items-start gap-3">
               <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 shrink-0 mt-0.5">
@@ -1723,7 +1793,6 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* VISTA CONFRONTO MULTIPLO (FINO A 4 CHECK AFFIANCATI) */}
                   {photoCompareMode && myChecks.length >= 2 && (
                     <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3 space-y-3">
                       <div className="flex items-center justify-between gap-2">
@@ -1777,13 +1846,9 @@ export default function App() {
                           );
                         })}
                       </div>
-                      <p className="text-[10px] text-zinc-500 text-center">
-                        Tocca qualsiasi foto per ingrandirla a schermo intero.
-                      </p>
                     </div>
                   )}
 
-                  {/* ELENCO DETTAGLIATO DI TUTTI I CHECK PASSATI */}
                   <div className="space-y-3">
                     {myChecks.map((chk) => (
                       <div key={chk.id} className="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
@@ -1900,10 +1965,8 @@ export default function App() {
             </div>
           )}
 
-          {/* NUOVA 4ª SCHEDA ATLETA: BONUS & RIEPILOGO MENSILE */}
           {clientTab === 'bonus' && (
             <div className="space-y-5">
-              {/* RIEPILOGO MENSILE STILE SPOTIFY WRAPPED */}
               <div className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-amber-950/35 rounded-3xl border border-amber-500/40 p-5 shadow-2xl space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -1971,7 +2034,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* PROGRAMMA PORTA UN'AMICA / UN AMICO */}
               <div className="bg-zinc-900/95 rounded-3xl border border-zinc-800 p-5 shadow-xl space-y-4">
                 <div className="flex items-start gap-3">
                   <div className="p-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
@@ -2084,7 +2146,10 @@ export default function App() {
     );
   }
 
-  const activeClient = clients.find((c) => c.id === activeClientId) || clients[0];
+  const activeClient = studioClients.find((c) => c.id === activeClientId) || studioClients[0];
+  const activePersonalProfile =
+    personalProfiles.find((p) => p.id === activePersonalId) || personalProfiles[0];
+
   const dayAppointments = appointments
     .filter((a) => a.date === selectedDate)
     .sort((a, b) => a.time.localeCompare(b.time));
@@ -2102,8 +2167,7 @@ export default function App() {
     setCalendarMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
-  // Compleanni in arrivo entro 3 giorni per la Dashboard Coach
-  const upcomingBirthdays = clients
+  const upcomingBirthdays = studioClients
     .map((c) => {
       const info = getUpcomingBirthdayInfo(c.birthDate);
       return info && info.daysLeft <= 3 ? { client: c, ...info } : null;
@@ -2111,7 +2175,6 @@ export default function App() {
     .filter(Boolean)
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
-  // STATISTICHE LIVE PER LA DASHBOARD COACH
   const activeValidAppointments = appointments.filter(
     (a) => a.status !== 'cancelled' && a.status !== 'late_cancelled'
   );
@@ -2135,7 +2198,6 @@ export default function App() {
     .slice(0, 6);
   const maxTimeCount = sortedFavoriteTimes.length > 0 ? sortedFavoriteTimes[0][1] : 1;
 
-  const todayLogsCount = activityLogs.filter((l) => l.date === getTodayStr(0)).length;
   const filteredActivityLogs = activityLogs.filter(
     (l) => dashFilter === 'ALL' || l.type === dashFilter
   );
@@ -2153,28 +2215,30 @@ export default function App() {
     showToast('Registro attività svuotato.');
   };
 
-  // Calcolo live per la scheda Bilanciere
   const targetCalculatedKg = Math.round(((Number(baseLoadKg) || 0) * selectedPct) / 100 * 4) / 4;
   const barbellResult = calculateBarbellPlates(targetCalculatedKg, barWeight);
 
-  const activeClientHistory = activeClient
-    ? history.filter((h) => h.clientId === activeClient.id).sort((a, b) => b.date.localeCompare(a.date))
+  const subjectHistory = targetSubject
+    ? history.filter((h) => h.clientId === targetSubject.id).sort((a, b) => b.date.localeCompare(a.date))
+    : [];
+  const subjectExerciseNames = Array.from(new Set(subjectHistory.map((h) => h.exerciseName)));
+  const subjectChecksChronological = targetSubject
+    ? [...(targetSubject.checkIns || [])].slice(0, 4).reverse()
     : [];
 
-  const activeClientExerciseNames = Array.from(new Set(activeClientHistory.map((h) => h.exerciseName)));
   const activeBilling = activeClient?.billing || null;
   const activeBillingOverdue =
     activeBilling && !activeBilling.paid && activeBilling.dueDate && activeBilling.dueDate < getTodayStr(0);
 
-  const totalPaidAmount = clients.reduce(
+  const totalPaidAmount = studioClients.reduce(
     (sum, c) => (c.billing && c.billing.paid ? sum + (Number(c.billing.amount) || 0) : sum),
     0
   );
-  const totalUnpaidAmount = clients.reduce(
+  const totalUnpaidAmount = studioClients.reduce(
     (sum, c) => (c.billing && !c.billing.paid && Number(c.billing.amount) > 0 ? sum + (Number(c.billing.amount) || 0) : sum),
     0
   );
-  const clientsToCollect = clients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
+  const clientsToCollect = studioClients.filter((c) => c.billing && !c.billing.paid && Number(c.billing.amount) > 0);
 
   const handleSavePrivateCoachDetails = async () => {
     if (!activeClient) return;
@@ -2184,6 +2248,14 @@ export default function App() {
       birthDate: birthDateDraft
     });
     showToast('Promemoria privato e compleanno salvati!');
+  };
+
+  const handleSavePersonalProfileName = async (e) => {
+    e.preventDefault();
+    if (!activePersonalProfile || !personalNameDraft.trim()) return;
+    await saveClientData({ ...activePersonalProfile, name: personalNameDraft.trim() });
+    setEditingPersonalName(false);
+    showToast('Nome aggiornato!');
   };
 
   const handleSaveStudioAnnouncement = async (e) => {
@@ -2220,8 +2292,8 @@ export default function App() {
   };
 
   const handleUpdateWeight = async (workoutId, exerciseId, delta) => {
-    if (!activeClient) return;
-    const updatedWorkouts = activeClient.workouts.map((w) => {
+    if (!targetSubject) return;
+    const updatedWorkouts = targetSubject.workouts.map((w) => {
       if (w.id !== workoutId) return w;
       return {
         ...w,
@@ -2232,44 +2304,44 @@ export default function App() {
         })
       };
     });
-    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
+    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
   };
 
   const handleDeleteExercise = async (workoutId, exerciseId) => {
-    if (!activeClient) return;
-    const updatedWorkouts = activeClient.workouts.map((w) => {
+    if (!targetSubject) return;
+    const updatedWorkouts = targetSubject.workouts.map((w) => {
       if (w.id !== workoutId) return w;
       return {
         ...w,
         exercises: w.exercises.filter((ex) => ex.id !== exerciseId)
       };
     });
-    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
+    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
     showToast('Esercizio rimosso.');
   };
 
   const handleDeleteWorkoutDay = async (workoutId) => {
-    if (!activeClient) return;
-    if ((activeClient.workouts || []).length <= 1) {
+    if (!targetSubject) return;
+    if ((targetSubject.workouts || []).length <= 1) {
       showToast('Deve rimanere almeno un giorno di scheda.');
       return;
     }
-    const updatedWorkouts = activeClient.workouts.filter((w) => w.id !== workoutId);
-    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
+    const updatedWorkouts = targetSubject.workouts.filter((w) => w.id !== workoutId);
+    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
     showToast('Giorno rimosso.');
   };
 
   const handleAddWorkoutDay = async (e) => {
     e.preventDefault();
-    if (!activeClient || !newDayName.trim()) return;
+    if (!targetSubject || !newDayName.trim()) return;
     const nextDay = {
       id: 'w_' + Date.now(),
       dayName: newDayName.trim(),
       exercises: []
     };
     await saveClientData({
-      ...activeClient,
-      workouts: [...(activeClient.workouts || []), nextDay]
+      ...targetSubject,
+      workouts: [...(targetSubject.workouts || []), nextDay]
     });
     setNewDayName('');
     setShowAddDayModal(false);
@@ -2278,7 +2350,7 @@ export default function App() {
 
   const handlePasteWorkoutSubmit = async (e) => {
     e.preventDefault();
-    if (!activeClient || !pastedText.trim()) return;
+    if (!targetSubject || !pastedText.trim()) return;
 
     const lines = pastedText
       .split('\n')
@@ -2288,9 +2360,9 @@ export default function App() {
     const dayHeaderRegex = /^(?:giorno|allenamento|seduta|scheda|day)\s+[a-z0-9]+/i;
     const hasMultipleDays = lines.filter((l) => dayHeaderRegex.test(l)).length >= 2;
 
-    let nextArchives = [...(activeClient.archivedWorkouts || [])];
-    if (replaceExistingOnPaste && archiveBeforePaste && (activeClient.workouts || []).length > 0) {
-      nextArchives = [buildArchiveSnapshot(activeClient), ...nextArchives];
+    let nextArchives = [...(targetSubject.archivedWorkouts || [])];
+    if (replaceExistingOnPaste && archiveBeforePaste && (targetSubject.workouts || []).length > 0) {
+      nextArchives = [buildArchiveSnapshot(targetSubject), ...nextArchives];
     }
 
     if (hasMultipleDays) {
@@ -2312,15 +2384,15 @@ export default function App() {
 
       const finalWorkouts = replaceExistingOnPaste
         ? parsedDays
-        : [...(activeClient.workouts || []), ...parsedDays];
+        : [...(targetSubject.workouts || []), ...parsedDays];
 
-      await saveClientData({ ...activeClient, workouts: finalWorkouts, archivedWorkouts: nextArchives });
+      await saveClientData({ ...targetSubject, workouts: finalWorkouts, archivedWorkouts: nextArchives });
       showToast(`Importati ${parsedDays.length} giorni${replaceExistingOnPaste && archiveBeforePaste ? ' (vecchia scheda archiviata)' : ''}!`);
     } else {
       const exerciseLines = lines.filter((l, idx) => !(idx === 0 && dayHeaderRegex.test(l)));
       const newExercises = exerciseLines.map((line, idx) => parseExerciseLine(line, idx));
 
-      const updatedWorkouts = (activeClient.workouts || []).map((w) => {
+      const updatedWorkouts = (targetSubject.workouts || []).map((w) => {
         if (w.id !== pasteModalWorkoutId) return w;
         return {
           ...w,
@@ -2328,7 +2400,7 @@ export default function App() {
         };
       });
 
-      await saveClientData({ ...activeClient, workouts: updatedWorkouts, archivedWorkouts: nextArchives });
+      await saveClientData({ ...targetSubject, workouts: updatedWorkouts, archivedWorkouts: nextArchives });
       showToast(`Importati ${newExercises.length} esercizi${replaceExistingOnPaste && archiveBeforePaste ? ' (vecchia scheda archiviata)' : ''}!`);
     }
 
@@ -2337,20 +2409,20 @@ export default function App() {
   };
 
   const handleSaveWorkoutSession = async (workout) => {
-    if (!activeClient) return;
+    if (!targetSubject) return;
     const today = getTodayStr(0);
     for (const ex of workout.exercises) {
       const recorded = normalizeSetReps(ex).filter((r) => String(r).trim() !== '');
       const repsSummary = recorded.length > 0 ? recorded.join('-') : ex.reps;
       await logHistoryEntry({
-        clientId: activeClient.id,
+        clientId: targetSubject.id,
         exerciseName: ex.name,
         weight: Number(ex.weight),
         reps: repsSummary,
         date: today
       });
     }
-    showToast(`Carichi e colpi salvati nello storico di ${activeClient.name}!`);
+    showToast(`Carichi e colpi salvati nello storico di ${targetSubject.name}!`);
   };
 
   const handleCreateClient = async (e) => {
@@ -2406,7 +2478,7 @@ export default function App() {
     } else {
       await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'clients', id), created);
       if (newClientForm.referredByClientId) {
-        const refClient = clients.find((c) => c.id === newClientForm.referredByClientId);
+        const refClient = studioClients.find((c) => c.id === newClientForm.referredByClientId);
         if (refClient) {
           await handleValidateReferralBonus(refClient);
         }
@@ -2425,7 +2497,7 @@ export default function App() {
 
   const handleCreateAppointment = async (e) => {
     e.preventDefault();
-    const client = clients.find((c) => c.id === newApptForm.clientId) || clients[0];
+    const client = studioClients.find((c) => c.id === newApptForm.clientId) || studioClients[0];
     if (!client) return;
     await addAppointment({
       clientId: client.id,
@@ -2441,9 +2513,9 @@ export default function App() {
 
   const handleAddExercise = async (e) => {
     e.preventDefault();
-    if (!activeClient || !showAddExerciseModal || !newExForm.name) return;
+    if (!targetSubject || !showAddExerciseModal || !newExForm.name) return;
     const count = getSetsCount(newExForm.sets);
-    const updatedWorkouts = activeClient.workouts.map((w) => {
+    const updatedWorkouts = targetSubject.workouts.map((w) => {
       if (w.id !== showAddExerciseModal) return w;
       return {
         ...w,
@@ -2453,7 +2525,7 @@ export default function App() {
         ]
       };
     });
-    await saveClientData({ ...activeClient, workouts: updatedWorkouts });
+    await saveClientData({ ...targetSubject, workouts: updatedWorkouts });
     setNewExForm({ name: '', sets: '4', reps: '12', weight: 10, rest: '60s', note: '', videoUrl: '' });
     setShowAddExerciseModal(null);
     showToast('Esercizio aggiunto alla scheda!');
@@ -2503,10 +2575,6 @@ export default function App() {
     });
   };
 
-  const activeClientChecksChronological = activeClient
-    ? [...(activeClient.checkIns || [])].slice(0, 4).reverse()
-    : [];
-
   return (
     <div style={GYM_BG_STYLE} className="min-h-screen text-zinc-100 pb-24">
       {toast && (
@@ -2525,8 +2593,8 @@ export default function App() {
         </div>
       )}
 
-      <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-6 pb-5">
-        <div className="max-w-2xl mx-auto flex items-center justify-between">
+      <header className="bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-5 pt-5 pb-4">
+        <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BRLMonogramLogo className="w-11 h-11 shrink-0 filter drop-shadow-[0_2px_8px_rgba(245,158,11,0.15)]" />
             <div>
@@ -2536,2197 +2604,356 @@ export default function App() {
               </p>
             </div>
           </div>
-          {todayLogsCount > 0 && (
+
+          <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 p-1 rounded-2xl">
             <button
-              onClick={() => setCoachTab('dashboard')}
-              className="bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5"
+              type="button"
+              onClick={() => setCoachMode('studio')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                coachMode === 'studio'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 shadow'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              {todayLogsCount} eventi oggi
+              Studio
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setCoachMode('personal')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition ${
+                coachMode === 'personal'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 shadow'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Heart className="w-3.5 h-3.5" /> Noi Due
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pt-5 space-y-5">
-        {coachTab === 'agenda' && (
+        {coachMode === 'personal' && activePersonalProfile && (
           <div className="space-y-4">
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
-                  <Wallet className="w-4 h-4" /> Controllo Economico Mensile
-                </span>
-                <span className="text-[11px] text-zinc-400">{clients.length} atlete</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3">
-                  <p className="text-[11px] font-semibold text-emerald-300">Incassato (Saldato)</p>
-                  <p className="text-xl font-extrabold text-emerald-400">{totalPaidAmount} €</p>
-                </div>
-                <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-3">
-                  <p className="text-[11px] font-semibold text-amber-300">Da Incassare</p>
-                  <p className="text-xl font-extrabold text-amber-400">{totalUnpaidAmount} €</p>
-                </div>
-              </div>
-
-              {clientsToCollect.length > 0 && (
-                <div className="pt-1 space-y-1.5">
-                  <p className="text-[11px] font-bold text-zinc-400">Da saldare / in scadenza:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {clientsToCollect.map((c) => {
-                      const overdue = c.billing.dueDate && c.billing.dueDate < getTodayStr(0);
-                      return (
-                        <button
-                          key={c.id}
-                          onClick={() => {
-                            setActiveClientId(c.id);
-                            setCoachTab('clients');
-                          }}
-                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
-                            overdue
-                              ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                              : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                          }`}
-                        >
-                          {c.name.split(' ')[0]} ({c.billing.amount} € • {formatDateIt(c.billing.dueDate).slice(0, 5)})
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+            <div className="flex items-center gap-2">
+              {personalProfiles.map((prof) => (
+                <button
+                  key={prof.id}
+                  type="button"
+                  onClick={() => {
+                    setActivePersonalId(prof.id);
+                    setEditingPersonalName(false);
+                  }}
+                  className={`flex-1 py-3 px-4 rounded-2xl text-xs font-extrabold border transition flex items-center justify-center gap-2 ${
+                    activePersonalProfile.id === prof.id
+                      ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow-lg shadow-amber-500/20'
+                      : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                  }`}
+                >
+                  <Dumbbell className="w-4 h-4" />
+                  {prof.name}
+                </button>
+              ))}
             </div>
 
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
-                  <CalendarIcon className="w-4 h-4" /> Prospetto Mensile
-                </span>
-                <button
-                  onClick={() => setShowMonthGrid(!showMonthGrid)}
-                  className="text-[11px] font-semibold text-zinc-400 hover:text-amber-400"
-                >
-                  {showMonthGrid ? 'Nascondi' : 'Mostra'}
-                </button>
-              </div>
-
-              {showMonthGrid && (
-                <>
-                  <div className="flex items-center justify-between bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800">
-                    <button onClick={() => shiftCalendarMonth(-1)} className="p-1 text-zinc-400 hover:text-white">
-                      <ChevronLeft className="w-4 h-4" />
+            <div className="bg-zinc-900/95 rounded-3xl border border-amber-500/30 p-4 shadow-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {editingPersonalName ? (
+                  <form onSubmit={handleSavePersonalProfileName} className="flex items-center gap-2 flex-1">
+                    <input
+                      autoFocus
+                      value={personalNameDraft}
+                      onChange={(e) => setPersonalNameDraft(e.target.value)}
+                      className="flex-1 bg-zinc-950 border border-amber-400 text-white rounded-xl px-3 py-1.5 text-sm font-bold"
+                    />
+                    <button
+                      type="submit"
+                      className="bg-amber-400 text-zinc-950 text-xs font-extrabold px-3 py-1.5 rounded-xl"
+                    >
+                      Salva
                     </button>
-                    <span className="text-xs font-extrabold uppercase text-white capitalize">{monthLabelIt}</span>
-                    <button onClick={() => shiftCalendarMonth(1)} className="p-1 text-zinc-400 hover:text-white">
-                      <ChevronRight className="w-4 h-4" />
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-extrabold text-base text-white">{activePersonalProfile.name}</h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPersonalNameDraft(activePersonalProfile.name);
+                        setEditingPersonalName(true);
+                      }}
+                      className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-amber-400"
+                      title="Rinomina profilo"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                )}
 
-                  <div className="grid grid-cols-7 gap-1 text-center">
-                    {['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((d) => (
-                      <div key={d} className="text-[10px] font-bold text-zinc-500 py-1">{d}</div>
-                    ))}
-                    {Array.from({ length: firstWeekdayOffset }).map((_, i) => (
-                      <div key={`empty_${i}`} />
-                    ))}
-                    {Array.from({ length: daysInMonthCount }, (_, idx) => {
-                      const dayNum = idx + 1;
-                      const dateStr = `${calendarMonth}-${String(dayNum).padStart(2, '0')}`;
-                      const count = appointments.filter(
-                        (a) => a.date === dateStr && a.status !== 'cancelled' && a.status !== 'late_cancelled'
-                      ).length;
-                      const isSelected = selectedDate === dateStr;
-                      const isBlocked = Boolean(getBlockedInfo(dateStr));
-                      return (
-                        <button
-                          key={dateStr}
-                          onClick={() => setSelectedDate(dateStr)}
-                          className={`py-1.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center transition ${
-                            isSelected
-                              ? isBlocked
-                                ? 'bg-rose-500 text-white border-rose-400 shadow'
-                                : 'bg-amber-400 text-zinc-950 border-amber-400 shadow'
-                              : isBlocked
-                              ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-                              : 'bg-zinc-950/80 text-zinc-200 border-zinc-800 hover:border-amber-400/50'
-                          }`}
-                        >
-                          <span>{dayNum}</span>
-                          <span
-                            className={`text-[9px] leading-none mt-0.5 ${
-                              isSelected
-                                ? isBlocked
-                                  ? 'text-white font-extrabold'
-                                  : 'text-zinc-900 font-extrabold'
-                                : isBlocked
-                                ? 'text-rose-400 font-bold'
-                                : 'text-amber-400'
-                            }`}
-                          >
-                            {isBlocked ? 'Ferie' : count > 0 ? `${count} app.` : '·'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between bg-zinc-900/90 p-3 rounded-2xl border border-zinc-800 shadow-lg">
-              <button
-                onClick={() => {
-                  const d = new Date(selectedDate + 'T12:00:00');
-                  d.setDate(d.getDate() - 1);
-                  const nextStr = d.toISOString().split('T')[0];
-                  setSelectedDate(nextStr);
-                  setCalendarMonth(nextStr.slice(0, 7));
-                }}
-                className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-300"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <div className="text-center">
-                <p className="text-xs font-bold text-amber-400 uppercase">{getDayNameIt(selectedDate)}</p>
-                <p className="font-extrabold text-white">{formatDateIt(selectedDate)}</p>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-full">
+                  Area Personale Riservata
+                </span>
               </div>
-              <button
-                onClick={() => {
-                  const d = new Date(selectedDate + 'T12:00:00');
-                  d.setDate(d.getDate() + 1);
-                  const nextStr = d.toISOString().split('T')[0];
-                  setSelectedDate(nextStr);
-                  setCalendarMonth(nextStr.slice(0, 7));
-                }}
-                className="p-2 rounded-xl hover:bg-zinc-800 text-zinc-300"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => setShowCheckInModal(true)}
+                  className="text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                >
+                  <Camera className="w-3.5 h-3.5" /> Check Foto & Misure ({(activePersonalProfile.checkIns || []).length})
+                </button>
+                <button
+                  onClick={() => {
+                    setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
+                    setShowArchiveModal(true);
+                  }}
+                  className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                >
+                  <Archive className="w-3.5 h-3.5 text-amber-400" /> Archivia Scheda
+                </button>
+                <button
+                  onClick={() => {
+                    setSelectedExerciseFilter('ALL');
+                    setShowCoachHistoryModal(true);
+                  }}
+                  className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
+                >
+                  <History className="w-3.5 h-3.5 text-amber-400" /> Storico & Record ({subjectHistory.length})
+                </button>
+              </div>
             </div>
 
-            {selectedDateBlocked && (
-              <div className="bg-rose-500/15 border border-rose-500/40 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <CalendarOff className="w-5 h-5 text-rose-400 shrink-0" />
-                  <div>
-                    <p className="text-xs font-extrabold text-rose-300">Giornata Bloccata (Prenotazioni Sospese)</p>
-                    <p className="text-[11px] text-zinc-300">{selectedDateBlocked.reason}</p>
-                  </div>
+            {(activePersonalProfile.checkIns || []).length > 0 && (
+              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
+                  <Ruler className="w-4 h-4" /> I Nostri Check Salvati ({activePersonalProfile.checkIns.length})
+                </h3>
+                <div className="space-y-2.5">
+                  {activePersonalProfile.checkIns.map((chk) => (
+                    <div key={chk.id} className="bg-zinc-950 rounded-xl p-3 border border-zinc-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-white">
+                          {formatDateIt(chk.date)} {chk.weightKg ? `• ${chk.weightKg} kg` : ''}
+                        </span>
+                        <button
+                          onClick={() => handleDeleteCheckIn(activePersonalProfile, chk.id)}
+                          className="text-zinc-500 hover:text-rose-400 p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      {(chk.photoFront || chk.photoSide || chk.photoBack) && (
+                        <div className="grid grid-cols-3 gap-2">
+                          {chk.photoFront && (
+                            <img
+                              src={chk.photoFront}
+                              alt="Frontale"
+                              onClick={() => setLightboxImg(chk.photoFront)}
+                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
+                            />
+                          )}
+                          {chk.photoSide && (
+                            <img
+                              src={chk.photoSide}
+                              alt="Profilo"
+                              onClick={() => setLightboxImg(chk.photoSide)}
+                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
+                            />
+                          )}
+                          {chk.photoBack && (
+                            <img
+                              src={chk.photoBack}
+                              alt="Posteriore"
+                              onClick={() => setLightboxImg(chk.photoBack)}
+                              className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
-                <button
-                  onClick={() => handleRemoveBlockedDate(selectedDate)}
-                  className="text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200 px-2.5 py-1.5 rounded-xl shrink-0"
-                >
-                  Riapri
-                </button>
               </div>
             )}
 
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-zinc-200 text-sm">
-                Appuntamenti ({dayAppointments.length})
-              </h2>
-              <button
-                onClick={() => {
-                  setNewApptForm({
-                    clientId: clients[0]?.id || '',
-                    date: selectedDate,
-                    time: '10:00',
-                    workoutDay: clients[0]?.workouts?.[0]?.dayName || ''
-                  });
-                  setShowNewApptModal(true);
-                }}
-                className="bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 text-xs font-extrabold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-lg shadow-amber-500/20"
-              >
-                <Plus className="w-4 h-4 text-zinc-950" /> Nuovo Appuntamento
-              </button>
-            </div>
-
-            {dayAppointments.length === 0 ? (
-              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-8 text-center">
-                <Clock className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
-                <p className="text-sm font-medium text-zinc-300">Nessun appuntamento in questa data</p>
-                <p className="text-xs text-zinc-500 mt-1">Le ragazze possono prenotarsi autonomamente negli orari liberi.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {dayAppointments.map((appt) => {
-                  const isLate = appt.status === 'late_cancelled';
-                  const isDone = appt.status === 'completed';
-                  return (
-                    <div
-                      key={appt.id}
-                      className={`bg-zinc-900/90 rounded-2xl border p-4 shadow-lg transition ${
-                        isDone
-                          ? 'border-emerald-500/40'
-                          : isLate
-                          ? 'border-rose-500/40'
-                          : 'border-zinc-800'
-                      }`}
+            {(activePersonalProfile.workouts || []).map((w) => (
+              <div key={w.id} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 shadow-xl overflow-hidden">
+                <div className="bg-zinc-950 border-b border-zinc-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-sm text-white">{w.dayName}</h3>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        setPasteModalWorkoutId(w.id);
+                        setPastedText('');
+                      }}
+                      className="text-xs bg-amber-400 hover:bg-amber-300 text-zinc-950 px-2.5 py-1 rounded-lg font-extrabold flex items-center gap-1"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <div className="bg-zinc-950 border border-amber-500/30 text-amber-400 font-extrabold text-sm px-3 py-2 rounded-xl">
-                            {appt.time}
-                          </div>
+                      <ClipboardPaste className="w-3.5 h-3.5" /> Incolla Testo
+                    </button>
+                    <button
+                      onClick={() => setShowAddExerciseModal(w.id)}
+                      className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Esercizio
+                    </button>
+                    {(activePersonalProfile.workouts || []).length > 1 && (
+                      <button
+                        onClick={() => handleDeleteWorkoutDay(w.id)}
+                        className="p-1 text-zinc-500 hover:text-rose-400"
+                        title="Elimina Giorno"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-zinc-800/80">
+                  {w.exercises.map((ex) => {
+                    const seriesArr = normalizeSetReps(ex);
+                    const videoLink = findVideoForExercise(ex);
+                    return (
+                      <div key={ex.id} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="font-bold text-white">{appt.clientName}</h3>
-                              {isLate && (
-                                <span className="text-[10px] font-bold bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded-full">
-                                  Disdetta &lt;24h (Scalata)
-                                </span>
-                              )}
-                              {isDone && (
-                                <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full">
-                                  Svolta ✓
-                                </span>
+                              <p className="font-bold text-sm text-white">{ex.name}</p>
+                              {videoLink && (
+                                <a
+                                  href={videoLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full"
+                                >
+                                  <Play className="w-3 h-3 fill-amber-400" /> Video
+                                </a>
                               )}
                             </div>
-                            <p className="text-xs text-zinc-400">{appt.workoutDay}</p>
+                            <p className="text-xs text-zinc-400">
+                              Target: {ex.sets} × {ex.reps} • Rec. {ex.rest}
+                            </p>
+                            {ex.note && <p className="text-[11px] text-amber-400/90 mt-0.5">{ex.note}</p>}
                           </div>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {!isLate && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-lg font-extrabold text-amber-400">{ex.weight} kg</span>
                             <button
-                              onClick={() => handleCompleteAppointmentWithConfirm(appt)}
-                              className={`p-2 rounded-lg ${
-                                isDone
-                                  ? 'text-emerald-400 bg-emerald-500/15'
-                                  : 'text-zinc-500 hover:text-emerald-400 hover:bg-emerald-500/10'
-                              }`}
-                              title="Conferma lezione svolta e scala 1 dal pacchetto"
+                              onClick={() => handleDeleteExercise(w.id, ex.id)}
+                              className="p-1.5 text-zinc-600 hover:text-rose-400 rounded-lg"
+                              title="Rimuovi esercizio"
                             >
-                              <CheckCircle2 className="w-5 h-5" />
-                            </button>
-                          )}
-                          <button
-                            onClick={() => deleteAppointment(appt.id)}
-                            className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10"
-                            title="Elimina"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 pt-3 border-t border-zinc-800 flex justify-end">
-                        <button
-                          onClick={() => {
-                            setActiveClientId(appt.clientId);
-                            setCoachTab('clients');
-                          }}
-                          className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
-                        >
-                          <Dumbbell className="w-3.5 h-3.5" /> Apri Scheda & Aggiorna Carichi →
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {coachTab === 'clients' && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {clients.map((c) => {
-                const unpaid = c.billing && c.billing.amount > 0 && !c.billing.paid;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => setActiveClientId(c.id)}
-                    className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                      activeClient?.id === c.id
-                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 shadow-lg shadow-amber-500/20'
-                        : 'bg-zinc-900 text-zinc-300 border border-zinc-800'
-                    }`}
-                  >
-                    {c.name}
-                    {unpaid && <span className="w-2 h-2 rounded-full bg-rose-500" title="Pagamento da saldare" />}
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => setShowNewClientModal(true)}
-                className="shrink-0 px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1"
-              >
-                <Plus className="w-4 h-4" /> Nuova
-              </button>
-            </div>
-
-            {activeClient && (
-              <>
-                <div className="bg-zinc-900/95 rounded-3xl border border-zinc-800 overflow-hidden shadow-xl">
-                  <div className="bg-gradient-to-r from-zinc-950 via-zinc-900 to-amber-950/30 border-b border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-extrabold text-base">
-                        {activeClient.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <h2 className="font-bold text-base text-white">{activeClient.name}</h2>
-                        <p className="text-xs text-zinc-400">{activeClient.goal}</p>
-                        <p className="text-[11px] text-amber-400 mt-0.5">
-                          Password App: <strong>{activeClient.password}</strong> • Codice Invito:{' '}
-                          <strong>{getClientReferralCode(activeClient)}</strong>
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => copyInvite(activeClient)}
-                        className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
-                      >
-                        {copiedId === activeClient.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                        Invito WhatsApp
-                      </button>
-                      <button
-                        onClick={() => handleDeleteClient(activeClient)}
-                        className="p-2 rounded-xl text-zinc-400 hover:text-rose-400 bg-zinc-950 border border-zinc-800"
-                        title="Elimina Atleta"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-4 space-y-3">
-                    {/* PROMEMORIA PRIVATO COACH + COMPLEANNO RISERVATO */}
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
-                          <StickyNote className="w-4 h-4 text-amber-400" /> Promemoria & Dati Riservati Coach
-                        </span>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400/80 bg-zinc-950/70 px-2 py-0.5 rounded-full">
-                          Invisibile all’atleta
-                        </span>
-                      </div>
-
-                      <textarea
-                        rows={2}
-                        value={privateNoteDraft}
-                        onChange={(e) => setPrivateNoteDraft(e.target.value)}
-                        placeholder="Appunti tecnici, fastidi fisici o cose da controllare nella prossima seduta..."
-                        className="w-full bg-zinc-950/90 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
-                      />
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <div className="flex items-center gap-2">
-                          <Cake className="w-4 h-4 text-amber-400 shrink-0" />
-                          <span className="text-[11px] font-semibold text-zinc-300">Compleanno:</span>
-                          <input
-                            type="date"
-                            value={birthDateDraft}
-                            onChange={(e) => setBirthDateDraft(e.target.value)}
-                            className="bg-zinc-950 border border-zinc-800 text-white rounded-lg px-2.5 py-1 text-xs"
-                          />
-                        </div>
-
-                        {(privateNoteDraft !== (activeClient.coachPrivateNote || '') ||
-                          birthDateDraft !== (activeClient.birthDate || '')) && (
-                          <button
-                            type="button"
-                            onClick={handleSavePrivateCoachDetails}
-                            className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-3.5 py-1.5 rounded-xl"
-                          >
-                            Salva Dati Coach
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* PROGRAMMA PORTA UN'AMICA - CONVALIDA COACH */}
-                    <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <Gift className="w-4 h-4 text-amber-400 shrink-0" />
-                        <div>
-                          <p className="text-xs font-bold text-white">
-                            Porta un'Amica ({Number(activeClient.referralsCount) || 0} inviti)
-                          </p>
-                          <p className="text-[11px] text-zinc-400">
-                            Sedute omaggio accreditate: <strong className="text-amber-400">{Number(activeClient.referralBonusSessions) || 0}</strong>
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleValidateReferralBonus(activeClient)}
-                        className="text-xs font-extrabold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-xl"
-                      >
-                        +1 Invito Convalidato
-                      </button>
-                    </div>
-
-                    <div className="bg-zinc-950/90 rounded-2xl p-3.5 border border-zinc-800 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <CreditCard className="w-4 h-4 text-amber-400" />
-                          <span className="text-xs font-bold text-white">Piano Mensile & Conteggio Lezioni</span>
-                        </div>
-                        {activeBilling ? (
-                          <span
-                            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                              activeBilling.paid
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : activeBillingOverdue
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'bg-amber-500/20 text-amber-300'
-                            }`}
-                          >
-                            {activeBilling.paid ? 'Saldato' : activeBillingOverdue ? 'Scaduto' : 'Da Saldare'}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-zinc-500">Non impostato</span>
-                        )}
-                      </div>
-
-                      {activeBilling && (
-                        <div className="space-y-1.5">
-                          <p className="text-xs text-zinc-300">
-                            Lezioni usate: <strong className="text-amber-400">{Number(activeBilling.lessonsUsed) || 0} / {activeBilling.lessonsCount}</strong> • Importo:{' '}
-                            <strong className="text-white">{activeBilling.amount} €</strong> • Scadenza:{' '}
-                            <strong className="text-white">{formatDateIt(activeBilling.dueDate)}</strong>
-                          </p>
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleAdjustLessonsUsed(activeClient, -1)}
-                              className="text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg hover:bg-zinc-800"
-                            >
-                              -1 Lezione
-                            </button>
-                            <button
-                              onClick={() => handleAdjustLessonsUsed(activeClient, +1)}
-                              className="text-[11px] font-bold bg-zinc-900 border border-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg hover:bg-zinc-800"
-                            >
-                              +1 Lezione Usata
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         </div>
-                      )}
 
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          onClick={() => {
-                            setBillingForm(
-                              activeBilling
-                                ? { lessonsUsed: 0, ...activeBilling }
-                                : {
-                                    lessonsCount: 8,
-                                    lessonsUsed: 0,
-                                    amount: 160,
-                                    dueDate: getTodayStr(30),
-                                    paid: false
+                        <div className="bg-zinc-950/80 rounded-xl p-2.5 border border-zinc-800/80">
+                          <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
+                            Colpi effettuati per singola serie:
+                          </p>
+                          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                            {seriesArr.map((val, sIdx) => (
+                              <div key={sIdx} className="flex flex-col items-center">
+                                <span className="text-[10px] font-bold text-zinc-500 mb-0.5">
+                                  S{sIdx + 1}
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  placeholder={String(ex.reps).split('-')[0]}
+                                  value={val}
+                                  onChange={(e) =>
+                                    handleUpdateSetRep(activePersonalProfile, w.id, ex.id, sIdx, e.target.value)
                                   }
-                            );
-                            setShowBillingModal(true);
-                          }}
-                          className="text-xs font-extrabold bg-amber-400 text-zinc-950 px-3 py-1.5 rounded-xl"
-                        >
-                          {activeBilling ? 'Modifica Piano' : 'Imposta Piano Mensile'}
-                        </button>
-
-                        {activeBilling && (
-                          <>
-                            <button
-                              onClick={() => handleToggleBillingPaid(activeClient)}
-                              className={`text-xs font-semibold px-3 py-1.5 rounded-xl border ${
-                                activeBilling.paid
-                                  ? 'bg-zinc-900 border-zinc-700 text-zinc-300'
-                                  : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                              }`}
-                            >
-                              {activeBilling.paid ? 'Segna Da Saldare' : 'Segna Saldato ✓'}
-                            </button>
-
-                            <button
-                              onClick={() => handleRenewNextMonth(activeClient)}
-                              className="text-xs font-semibold bg-zinc-900 border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-xl"
-                            >
-                              +1 Mese
-                            </button>
-
-                            <button
-                              onClick={() => copyBillingReminder(activeClient)}
-                              className="text-xs font-semibold bg-zinc-900 border border-zinc-700 text-zinc-300 px-3 py-1.5 rounded-xl flex items-center gap-1"
-                            >
-                              <Copy className="w-3 h-3" /> Promemoria
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={() => setShowCheckInModal(true)}
-                        className="text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                      >
-                        <Camera className="w-3.5 h-3.5" /> Check Foto 360° & Misure ({(activeClient.checkIns || []).length})
-                      </button>
-                      <button
-                        onClick={() => {
-                          setArchiveTitle(`Scheda del ${formatDateIt(getTodayStr(0))}`);
-                          setShowArchiveModal(true);
-                        }}
-                        className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                      >
-                        <Archive className="w-3.5 h-3.5 text-amber-400" /> Archivia Scheda
-                      </button>
-                      <button
-                        onClick={() => {
-                          setSelectedExerciseFilter('ALL');
-                          setShowCoachHistoryModal(true);
-                        }}
-                        className="text-xs font-semibold bg-zinc-950 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5"
-                      >
-                        <History className="w-3.5 h-3.5 text-amber-400" /> Storico Carichi ({activeClientHistory.length})
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {(activeClient.checkIns || []).length > 0 && (
-                  <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
-                        <Ruler className="w-4 h-4" /> Check Foto & Misure Salvati ({activeClient.checkIns.length})
-                      </h3>
-                      {activeClient.checkIns.length >= 2 && (
-                        <button
-                          type="button"
-                          onClick={() => setPhotoCompareMode(!photoCompareMode)}
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
-                            photoCompareMode
-                              ? 'bg-amber-400 text-zinc-950 border-amber-400'
-                              : 'bg-zinc-950 text-amber-300 border-zinc-800'
-                          }`}
-                        >
-                          <Columns className="w-3.5 h-3.5" />
-                          {photoCompareMode ? 'Confronto Multiplo Attivo' : 'Confronta Date'}
-                        </button>
-                      )}
-                    </div>
-
-                    {photoCompareMode && activeClient.checkIns.length >= 2 && (
-                      <div className="bg-zinc-950 border border-amber-500/30 rounded-2xl p-3 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-amber-400">
-                            Confronto fino a {activeClientChecksChronological.length} check:
-                          </span>
-                          <div className="flex gap-1">
-                            {[
-                              { id: 'photoFront', label: 'Fronte' },
-                              { id: 'photoSide', label: 'Profilo' },
-                              { id: 'photoBack', label: 'Retro' }
-                            ].map((ang) => (
-                              <button
-                                key={ang.id}
-                                type="button"
-                                onClick={() => setPhotoCompareAngle(ang.id)}
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                  photoCompareAngle === ang.id
-                                    ? 'bg-amber-400 text-zinc-950'
-                                    : 'bg-zinc-900 text-zinc-400'
-                                }`}
-                              >
-                                {ang.label}
-                              </button>
+                                  className="w-full text-center bg-zinc-900 border border-zinc-700 rounded-lg py-1 text-xs font-bold text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
+                                />
+                              </div>
                             ))}
                           </div>
                         </div>
 
-                        <div className={`grid gap-2 ${activeClientChecksChronological.length >= 3 ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-2'}`}>
-                          {activeClientChecksChronological.map((chk) => {
-                            const imgSrc = chk[photoCompareAngle] || chk.photoFront || chk.photoSide || chk.photoBack;
-                            return (
-                              <div key={chk.id} className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-                                <div className="px-2 py-1 bg-zinc-950 border-b border-zinc-800 text-center">
-                                  <p className="text-[10px] font-extrabold text-white">{formatDateIt(chk.date).slice(0, 5)}</p>
-                                  {chk.weightKg && <p className="text-[9px] text-amber-400 font-bold">{chk.weightKg} kg</p>}
-                                </div>
-                                {imgSrc ? (
-                                  <img
-                                    src={imgSrc}
-                                    alt={chk.date}
-                                    onClick={() => setLightboxImg(imgSrc)}
-                                    className="w-full h-32 object-cover cursor-pointer"
-                                  />
-                                ) : (
-                                  <div className="w-full h-32 flex items-center justify-center text-[10px] text-zinc-600">
-                                    Nessuna foto
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-2.5">
-                      {activeClient.checkIns.map((chk) => (
-                        <div key={chk.id} className="bg-zinc-950 rounded-xl p-3 border border-zinc-800 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-white">
-                              {formatDateIt(chk.date)} {chk.weightKg ? `• ${chk.weightKg} kg` : ''}
-                            </span>
-                            <button
-                              onClick={() => handleDeleteCheckIn(activeClient, chk.id)}
-                              className="text-zinc-500 hover:text-rose-400 p-1"
-                              title="Elimina check"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          {(chk.waistCm || chk.hipsCm || chk.thighCm) && (
-                            <p className="text-[11px] text-zinc-400">
-                              {chk.waistCm ? `Vita: ${chk.waistCm}cm  ` : ''}
-                              {chk.hipsCm ? `Fianchi: ${chk.hipsCm}cm  ` : ''}
-                              {chk.thighCm ? `Coscia: ${chk.thighCm}cm` : ''}
-                            </p>
-                          )}
-                          {(chk.photoFront || chk.photoSide || chk.photoBack) && (
-                            <div className="grid grid-cols-3 gap-2">
-                              {chk.photoFront && (
-                                <div className="space-y-1">
-                                  <img
-                                    src={chk.photoFront}
-                                    alt="Frontale"
-                                    onClick={() => setLightboxImg(chk.photoFront)}
-                                    className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
-                                  />
-                                  <p className="text-[10px] text-center font-semibold text-zinc-400">Frontale</p>
-                                </div>
-                              )}
-                              {chk.photoSide && (
-                                <div className="space-y-1">
-                                  <img
-                                    src={chk.photoSide}
-                                    alt="Profilo"
-                                    onClick={() => setLightboxImg(chk.photoSide)}
-                                    className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
-                                  />
-                                  <p className="text-[10px] text-center font-semibold text-zinc-400">Profilo</p>
-                                </div>
-                              )}
-                              {chk.photoBack && (
-                                <div className="space-y-1">
-                                  <img
-                                    src={chk.photoBack}
-                                    alt="Posteriore"
-                                    onClick={() => setLightboxImg(chk.photoBack)}
-                                    className="w-full h-32 object-cover rounded-lg border border-zinc-800 cursor-pointer"
-                                  />
-                                  <p className="text-[10px] text-center font-semibold text-zinc-400">Posteriore</p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {(activeClient.workouts || []).map((w) => (
-                  <div key={w.id} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 shadow-xl overflow-hidden">
-                    <div className="bg-zinc-950 border-b border-zinc-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-bold text-sm text-white">{w.dayName}</h3>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => {
-                            setPasteModalWorkoutId(w.id);
-                            setPastedText('');
-                          }}
-                          className="text-xs bg-amber-400 hover:bg-amber-300 text-zinc-950 px-2.5 py-1 rounded-lg font-extrabold flex items-center gap-1"
-                        >
-                          <ClipboardPaste className="w-3.5 h-3.5" /> Incolla Testo
-                        </button>
-                        <button
-                          onClick={() => setShowAddExerciseModal(w.id)}
-                          className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1 rounded-lg flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> Esercizio
-                        </button>
-                        {(activeClient.workouts || []).length > 1 && (
-                          <button
-                            onClick={() => handleDeleteWorkoutDay(w.id)}
-                            className="p-1 text-zinc-500 hover:text-rose-400"
-                            title="Elimina Giorno"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="divide-y divide-zinc-800/80">
-                      {w.exercises.map((ex) => {
-                        const seriesArr = normalizeSetReps(ex);
-                        const videoLink = findVideoForExercise(ex);
-                        return (
-                          <div key={ex.id} className="p-4 space-y-3">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="font-bold text-sm text-white">{ex.name}</p>
-                                  {videoLink && (
-                                    <a
-                                      href={videoLink}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full"
-                                    >
-                                      <Play className="w-3 h-3 fill-amber-400" /> Video
-                                    </a>
-                                  )}
-                                </div>
-                                <p className="text-xs text-zinc-400">
-                                  Target: {ex.sets} × {ex.reps} • Rec. {ex.rest}
-                                </p>
-                                {ex.note && <p className="text-[11px] text-amber-400/90 mt-0.5">{ex.note}</p>}
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="text-lg font-extrabold text-amber-400">{ex.weight} kg</span>
-                                <button
-                                  onClick={() => handleDeleteExercise(w.id, ex.id)}
-                                  className="p-1.5 text-zinc-600 hover:text-rose-400 rounded-lg"
-                                  title="Rimuovi esercizio"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="bg-zinc-950/80 rounded-xl p-2.5 border border-zinc-800/80">
-                              <p className="text-[11px] font-semibold text-zinc-400 mb-1.5">
-                                Colpi effettuati per singola serie:
-                              </p>
-                              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                                {seriesArr.map((val, sIdx) => (
-                                  <div key={sIdx} className="flex flex-col items-center">
-                                    <span className="text-[10px] font-bold text-zinc-500 mb-0.5">
-                                      S{sIdx + 1}
-                                    </span>
-                                    <input
-                                      type="text"
-                                      inputMode="numeric"
-                                      placeholder={String(ex.reps).split('-')[0]}
-                                      value={val}
-                                      onChange={(e) =>
-                                        handleUpdateSetRep(activeClient, w.id, ex.id, sIdx, e.target.value)
-                                      }
-                                      className="w-full text-center bg-zinc-900 border border-zinc-700 rounded-lg py-1 text-xs font-bold text-white placeholder-zinc-600 focus:outline-none focus:border-amber-400"
-                                    />
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 pt-1">
-                              <span className="text-[11px] text-zinc-500">Aggiorna carico:</span>
-                              <div className="flex items-center gap-1.5">
-                                {[-2.5, -1, +1, +2.5].map((delta) => (
-                                  <button
-                                    key={delta}
-                                    onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                      delta > 0
-                                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 active:bg-amber-500/25'
-                                        : 'bg-zinc-950 border-zinc-800 text-zinc-300 active:bg-zinc-800'
-                                    }`}
-                                  >
-                                    {delta > 0 ? `+${delta}` : delta}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="p-3 bg-zinc-950 border-t border-zinc-800">
-                      <button
-                        onClick={() => handleSaveWorkoutSession(w)}
-                        className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 text-xs font-extrabold py-3 rounded-xl shadow-lg shadow-amber-500/15 transition"
-                      >
-                        Salva Sessione & Aggiorna Storico Carichi
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                <button
-                  onClick={() => setShowAddDayModal(true)}
-                  className="w-full py-3 rounded-2xl border-2 border-dashed border-zinc-700 text-zinc-400 hover:border-amber-400 hover:text-amber-400 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-                >
-                  <Plus className="w-4 h-4" /> Aggiungi Giorno di Scheda (es. Giorno B / C)
-                </button>
-
-                {(activeClient.archivedWorkouts || []).length > 0 && (
-                  <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-                    <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
-                      <Archive className="w-4 h-4 text-amber-400" />
-                      Schede Archiviate di {activeClient.name} ({activeClient.archivedWorkouts.length})
-                    </h3>
-                    <div className="divide-y divide-zinc-800">
-                      {activeClient.archivedWorkouts.map((arch) => {
-                        const isOpen = expandedArchiveId === arch.id;
-                        return (
-                          <div key={arch.id} className="py-2.5 first:pt-0 last:pb-0">
-                            <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-zinc-500">Aggiorna carico:</span>
+                          <div className="flex items-center gap-1.5">
+                            {[-2.5, -1, +1, +2.5].map((delta) => (
                               <button
-                                onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
-                                className="text-left"
+                                key={delta}
+                                onClick={() => handleUpdateWeight(w.id, ex.id, delta)}
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                  delta > 0
+                                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 active:bg-amber-500/25'
+                                    : 'bg-zinc-950 border-zinc-800 text-zinc-300 active:bg-zinc-800'
+                                }`}
                               >
-                                <p className="text-xs font-bold text-white">{arch.title}</p>
-                                <p className="text-[11px] text-zinc-500">
-                                  Salvata il {formatDateIt(arch.archivedDate)} • {(arch.workouts || []).length} giorni
-                                </p>
+                                {delta > 0 ? `+${delta}` : delta}
                               </button>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
-                                  className="text-xs font-semibold text-amber-400"
-                                >
-                                  {isOpen ? 'Chiudi' : 'Apri'}
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteArchive(activeClient, arch.id)}
-                                  className="p-1 text-zinc-500 hover:text-rose-400"
-                                  title="Elimina da archivio"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {isOpen && (
-                              <div className="mt-2.5 space-y-2.5 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
-                                {(arch.workouts || []).map((aw) => (
-                                  <div key={aw.id}>
-                                    <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
-                                    <ul className="space-y-1">
-                                      {(aw.exercises || []).map((aex) => (
-                                        <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
-                                          <span>
-                                            • <strong>{aex.name}</strong> ({aex.sets}×{aex.reps})
-                                          </span>
-                                          <span className="font-bold text-white">{aex.weight} kg</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
+                            ))}
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {coachTab === 'videos' && (
-          <div className="space-y-4">
-            <form onSubmit={handleAddVideoToLibrary} className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-              <div>
-                <h2 className="font-bold text-sm text-white flex items-center gap-2">
-                  <Video className="w-4 h-4 text-amber-400" /> Videoteca Esecuzioni (YouTube)
-                </h2>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Salva qui i link YouTube (es. <em>Non in elenco</em>) con il nome dell'esercizio: quando scrivi lo stesso esercizio nella scheda di un'atleta, il tasto <strong className="text-amber-400">▶ Video</strong> compare in automatico!
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <input
-                  required
-                  placeholder="Nome esercizio (es. Hip Thrust Bilanciere)"
-                  value={videoForm.title}
-                  onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })}
-                  className="bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
-                />
-                <select
-                  value={videoForm.category}
-                  onChange={(e) => setVideoForm({ ...videoForm, category: e.target.value })}
-                  className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
-                >
-                  <option>Glutei & Gambe</option>
-                  <option>Dorso & Spalle</option>
-                  <option>Petto & Braccia</option>
-                  <option>Core & Addome</option>
-                  <option>Mobilità & Riscaldamento</option>
-                </select>
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  required
-                  type="url"
-                  placeholder="Incolla link YouTube (https://youtu.be/...)"
-                  value={videoForm.url}
-                  onChange={(e) => setVideoForm({ ...videoForm, url: e.target.value })}
-                  className="flex-1 bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
-                />
-                <button
-                  type="submit"
-                  className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-4 rounded-xl shrink-0"
-                >
-                  Salva Video
-                </button>
-              </div>
-            </form>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-xs uppercase text-amber-400">
-                  Video Salvati ({(coachSettings.videoLibrary || []).length})
-                </h3>
-                <input
-                  type="text"
-                  placeholder="Cerca esercizio..."
-                  value={videoSearch}
-                  onChange={(e) => setVideoSearch(e.target.value)}
-                  className="bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3 py-1.5 text-xs w-44"
-                />
-              </div>
-
-              {(coachSettings.videoLibrary || []).length === 0 ? (
-                <p className="text-xs text-zinc-500 text-center py-6">
-                  Nessun video ancora salvato. Aggiungi il primo link YouTube qui sopra!
-                </p>
-              ) : (
-                <div className="divide-y divide-zinc-800">
-                  {(coachSettings.videoLibrary || [])
-                    .filter((v) => v.title.toLowerCase().includes(videoSearch.toLowerCase()))
-                    .map((v) => (
-                      <div key={v.id} className="py-2.5 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-bold text-white">{v.title}</p>
-                          <p className="text-[11px] text-zinc-500">{v.category}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <a
-                            href={v.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1"
-                          >
-                            <Play className="w-3 h-3 fill-amber-400" /> Apri
-                          </a>
-                          <button
-                            onClick={() => handleDeleteVideoFromLibrary(v.id)}
-                            className="p-1.5 text-zinc-500 hover:text-rose-400"
-                            title="Elimina video"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {coachTab === 'dashboard' && (
-          <div className="space-y-4">
-            {/* AVVISO COMPLEANNI IN ARRIVO ENTRO 3 GIORNI */}
-            {upcomingBirthdays.length > 0 && (
-              <div className="bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-zinc-900 border border-amber-400/45 rounded-2xl p-4 shadow-lg space-y-2">
-                <div className="flex items-center gap-2">
-                  <Cake className="w-4 h-4 text-amber-400" />
-                  <h2 className="text-xs font-extrabold uppercase text-amber-300">
-                    Compleanni in Arrivo
-                  </h2>
-                </div>
-                <div className="space-y-1.5">
-                  {upcomingBirthdays.map((b) => (
-                    <div key={b.client.id} className="flex items-center justify-between bg-zinc-950/80 border border-zinc-800 px-3 py-2 rounded-xl text-xs">
-                      <span className="font-bold text-white">
-                        {b.client.name}{' '}
-                        {b.turningAge ? <span className="text-zinc-400 font-normal">({b.turningAge} anni)</span> : ''}
-                      </span>
-                      <span className="font-extrabold text-amber-400">
-                        {b.isToday ? 'OGGI! 🎂' : b.daysLeft === 1 ? 'Domani' : `Tra ${b.daysLeft} giorni (${b.formattedDayMonth})`}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
-                <p className="text-[10px] font-bold uppercase text-zinc-400">Accessi App</p>
-                <p className="text-xl font-extrabold text-amber-400 mt-1">
-                  {activityLogs.filter((l) => l.type === 'login').length}
-                </p>
-              </div>
-              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
-                <p className="text-[10px] font-bold uppercase text-zinc-400">Video Visti</p>
-                <p className="text-xl font-extrabold text-emerald-400 mt-1">
-                  {activityLogs.filter((l) => l.type === 'video').length}
-                </p>
-              </div>
-              <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 text-center shadow-lg">
-                <p className="text-[10px] font-bold uppercase text-zinc-400">Prenotazioni</p>
-                <p className="text-xl font-extrabold text-white mt-1">
-                  {activeValidAppointments.length}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
-                  <BarChart3 className="w-4 h-4" /> Giorni Preferiti dalle Atlete
-                </h2>
-                <span className="text-[11px] text-zinc-500">Su {activeValidAppointments.length} sedute</span>
-              </div>
-
-              <div className="space-y-2">
-                {weekdayOrder.map((dayName) => {
-                  const count = dayCountsMap[dayName] || 0;
-                  const pct = activeValidAppointments.length > 0
-                    ? Math.round((count / activeValidAppointments.length) * 100)
-                    : 0;
-                  const barWidth = Math.round((count / maxDayCount) * 100);
-                  return (
-                    <div key={dayName} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-bold text-zinc-200">{dayName}</span>
-                        <span className="text-zinc-400">
-                          <strong className="text-amber-400">{count}</strong> ({pct}%)
-                        </span>
-                      </div>
-                      <div className="w-full bg-zinc-950 h-2 rounded-full overflow-hidden border border-zinc-800">
-                        <div
-                          className="bg-gradient-to-r from-amber-400 to-amber-500 h-full rounded-full transition-all duration-500"
-                          style={{ width: `${barWidth}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
-              <h2 className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5">
-                <Clock className="w-4 h-4" /> Fasce Orarie Più Richieste
-              </h2>
-              {sortedFavoriteTimes.length === 0 ? (
-                <p className="text-xs text-zinc-500">Nessuna prenotazione registrata per calcolare gli orari preferiti.</p>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {sortedFavoriteTimes.map(([timeSlot, count], idx) => (
-                    <div
-                      key={timeSlot}
-                      className={`p-3 rounded-xl border ${
-                        idx === 0
-                          ? 'bg-amber-500/15 border-amber-500/40'
-                          : 'bg-zinc-950 border-zinc-800'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-extrabold text-white">{timeSlot}</span>
-                        {idx === 0 && (
-                          <span className="text-[9px] font-extrabold uppercase bg-amber-400 text-zinc-950 px-1.5 py-0.5 rounded">
-                            Top
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-zinc-400 mt-1">
-                        <strong className="text-amber-400">{count}</strong> {count === 1 ? 'prenotazione' : 'prenotazioni'}
-                      </p>
-                      <div className="w-full bg-zinc-900 h-1.5 rounded-full mt-1.5 overflow-hidden">
-                        <div
-                          className="bg-amber-400 h-full"
-                          style={{ width: `${Math.round((count / maxTimeCount) * 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <h2 className="text-xs font-extrabold uppercase text-white">Attività in Tempo Reale</h2>
-                </div>
-                {activityLogs.length > 0 && (
-                  <button
-                    onClick={handleClearActivityLogs}
-                    className="text-[11px] text-zinc-500 hover:text-rose-400"
-                  >
-                    Svuota log
-                  </button>
-                )}
-              </div>
-
-              <div className="flex gap-1.5 overflow-x-auto pb-1">
-                {[
-                  { id: 'ALL', label: 'Tutti' },
-                  { id: 'login', label: 'Accessi' },
-                  { id: 'video', label: 'Video Visti' },
-                  { id: 'booking', label: 'Prenotazioni' }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setDashFilter(tab.id)}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition ${
-                      dashFilter === tab.id
-                        ? 'bg-amber-400 text-zinc-950'
-                        : 'bg-zinc-950 text-zinc-400 border border-zinc-800'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {filteredActivityLogs.length === 0 ? (
-                <p className="text-xs text-zinc-500 text-center py-6">
-                  Nessuna attività registrata in questa categoria. Appena un’atleta entrerà nell’app, guarderà un video o prenoterà, apparirà qui in tempo reale.
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                  {filteredActivityLogs.slice(0, 50).map((log) => {
-                    const isVideo = log.type === 'video';
-                    const isBooking = log.type === 'booking';
-                    return (
-                      <div
-                        key={log.id}
-                        className="bg-zinc-950 border border-zinc-800/90 rounded-xl p-3 flex items-start justify-between gap-2.5"
-                      >
-                        <div className="flex items-start gap-2.5">
-                          <div
-                            className={`p-2 rounded-lg shrink-0 mt-0.5 ${
-                              isVideo
-                                ? 'bg-emerald-500/15 text-emerald-400'
-                                : isBooking
-                                ? 'bg-amber-500/15 text-amber-400'
-                                : 'bg-zinc-800 text-zinc-300'
-                            }`}
-                          >
-                            {isVideo ? (
-                              <Eye className="w-3.5 h-3.5" />
-                            ) : isBooking ? (
-                              <CalendarIcon className="w-3.5 h-3.5" />
-                            ) : (
-                              <LogIn className="w-3.5 h-3.5" />
-                            )}
-                          </div>
-                          <div>
-                            <p className="text-xs font-bold text-white">{log.clientName}</p>
-                            <p className="text-[11px] text-zinc-300">{log.details}</p>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <span className="text-[11px] font-extrabold text-amber-400 block">{log.time}</span>
-                          <span className="text-[10px] text-zinc-500">{formatDateIt(log.date).slice(0, 5)}</span>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              )}
-            </div>
-          </div>
-        )}
 
-        {coachTab === 'barbell' && (
-          <div className="space-y-4">
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-xl space-y-4">
-              <div>
-                <h2 className="font-bold text-sm text-white flex items-center gap-2">
-                  <Scale className="w-4 h-4 text-amber-400" /> Calcolatore Bilanciere & Percentuali
-                </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Inserisci il peso di riferimento, tocca la percentuale e leggi subito quali dischi caricare per lato.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                  1. Peso del Bilanciere
-                </label>
-                <div className="grid grid-cols-4 gap-2">
-                  {[
-                    { kg: 20, label: '20 kg', sub: 'Olimpico' },
-                    { kg: 15, label: '15 kg', sub: 'Donna' },
-                    { kg: 10, label: '10 kg', sub: 'Tecnico' },
-                    { kg: 8, label: '8 kg', sub: 'EZ / Curvo' }
-                  ].map((b) => (
-                    <button
-                      key={b.kg}
-                      type="button"
-                      onClick={() => setBarWeight(b.kg)}
-                      className={`py-2 px-2 rounded-xl border text-center transition ${
-                        barWeight === b.kg
-                          ? 'bg-amber-400 text-zinc-950 border-amber-400 font-extrabold shadow'
-                          : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-700'
-                      }`}
-                    >
-                      <span className="block text-xs font-extrabold">{b.label}</span>
-                      <span className={`block text-[9px] ${barWeight === b.kg ? 'text-zinc-900' : 'text-zinc-500'}`}>
-                        {b.sub}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                  2. Peso Riferimento / Massimale (kg)
-                </label>
-                <div className="flex items-center gap-2">
+                <div className="p-3 bg-zinc-950 border-t border-zinc-800">
                   <button
-                    type="button"
-                    onClick={() => setBaseLoadKg((prev) => Math.max(0, (Number(prev) || 0) - 2.5))}
-                    className="bg-zinc-950 border border-zinc-800 text-zinc-200 font-extrabold px-3.5 py-3 rounded-xl text-sm active:bg-zinc-800"
+                    onClick={() => handleSaveWorkoutSession(w)}
+                    className="w-full bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 text-xs font-extrabold py-3 rounded-xl shadow-lg shadow-amber-500/15 transition"
                   >
-                    -2.5
-                  </button>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    value={baseLoadKg}
-                    onChange={(e) => setBaseLoadKg(e.target.value)}
-                    className="flex-1 text-center bg-zinc-950 border border-zinc-800 text-white text-xl font-extrabold rounded-xl py-2.5 focus:outline-none focus:border-amber-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setBaseLoadKg((prev) => (Number(prev) || 0) + 2.5)}
-                    className="bg-zinc-950 border border-zinc-800 text-amber-400 font-extrabold px-3.5 py-3 rounded-xl text-sm active:bg-zinc-800"
-                  >
-                    +2.5
+                    Salva Allenamento & Aggiorna Storico
                   </button>
                 </div>
               </div>
+            ))}
 
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-zinc-400 mb-1.5">
-                  3. Percentuale di Carico Rapida
-                </label>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[50, 60, 65, 70, 75, 80, 85, 90, 95, 100].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => setSelectedPct(pct)}
-                      className={`py-2 rounded-xl text-xs font-extrabold border transition ${
-                        selectedPct === pct
-                          ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 border-amber-400 shadow'
-                          : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-amber-400/50'
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <button
+              onClick={() => setShowAddDayModal(true)}
+              className="w-full py-3 rounded-2xl border-2 border-dashed border-zinc-700 text-zinc-400 hover:border-amber-400 hover:text-amber-400 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+            >
+              <Plus className="w-4 h-4" /> Aggiungi Giorno di Scheda (es. Giorno B / C)
+            </button>
 
-            <div className="bg-zinc-900/95 rounded-2xl border border-amber-500/30 p-5 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-                <div>
-                  <p className="text-[11px] font-bold uppercase text-zinc-400">
-                    Carico Target ({selectedPct}% di {Number(baseLoadKg) || 0} kg)
-                  </p>
-                  <p className="text-3xl font-extrabold text-amber-400 mt-0.5">
-                    {targetCalculatedKg} <span className="text-base text-zinc-300 font-bold">kg totali</span>
-                  </p>
-                </div>
-                <div className="text-right bg-zinc-950 border border-zinc-800 px-3.5 py-2 rounded-2xl">
-                  <p className="text-[10px] uppercase font-bold text-zinc-400">Per ogni lato</p>
-                  <p className="text-lg font-extrabold text-white">{barbellResult.perSideKg} kg</p>
-                </div>
-              </div>
-
-              {targetCalculatedKg < barWeight ? (
-                <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 p-3 rounded-xl text-center">
-                  Il peso calcolato ({targetCalculatedKg} kg) è inferiore al peso del bilanciere selezionato ({barWeight} kg).
-                </p>
-              ) : barbellResult.plates.length === 0 ? (
-                <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 p-3 rounded-xl text-center font-semibold">
-                  Usa solo il bilanciere scarico da {barWeight} kg (nessun disco da aggiungere).
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-xs font-bold text-zinc-300 text-center">
-                    Dischi da inserire su <span className="text-amber-400 underline">CIASCUN LATO</span>:
-                  </p>
-
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 flex items-center justify-center gap-1.5 overflow-x-auto min-h-[96px]">
-                    <div className="h-3 w-12 bg-zinc-600 rounded-l-md shrink-0 flex items-center justify-center">
-                      <span className="text-[8px] font-extrabold text-zinc-950">{barWeight}kg</span>
-                    </div>
-                    <div className="h-7 w-2 bg-zinc-400 rounded-sm shrink-0" />
-                    {barbellResult.plates.map((p, i) => (
-                      <div
-                        key={`${p}_${i}`}
-                        className={`px-2 rounded-md border font-extrabold text-xs flex items-center justify-center shrink-0 shadow ${getPlateBadgeStyle(p)}`}
-                      >
-                        {p}
-                      </div>
-                    ))}
-                    <div className="h-3 w-4 bg-zinc-600 rounded-r-md shrink-0" />
-                  </div>
-
-                  <div className="flex flex-wrap justify-center gap-2">
-                    {Object.entries(
-                      barbellResult.plates.reduce((acc, p) => {
-                        acc[p] = (acc[p] || 0) + 1;
-                        return acc;
-                      }, {})
-                    ).map(([plateKg, qty]) => (
-                      <span
-                        key={plateKg}
-                        className="bg-zinc-950 border border-zinc-800 text-xs font-bold text-white px-3 py-1.5 rounded-xl"
-                      >
-                        <strong className="text-amber-400">{qty}×</strong> disco da <strong>{plateKg} kg</strong>
-                      </span>
-                    ))}
-                  </div>
-
-                  {barbellResult.remainderKg > 0 && (
-                    <p className="text-[11px] text-amber-300/90 text-center">
-                      Carico reale con dischi standard: <strong>{barbellResult.actualTotalKg} kg</strong> (differenza {barbellResult.remainderKg} kg).
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {coachTab === 'settings' && (
-          <div className="space-y-4">
-            {/* BACHECA COMUNICAZIONI A COMPARSA */}
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-              <div>
-                <h2 className="font-bold text-sm text-white flex items-center gap-2">
-                  <Megaphone className="w-4 h-4 text-amber-400" /> Bacheca Comunicazioni Studio
-                </h2>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Scrivi un avviso qui sotto per mostrarlo in cima all’app delle atlete. Se lo lasci vuoto o premi <strong className="text-zinc-200">Rimuovi</strong>, scompare senza lasciare alcuno spazio vuoto.
-                </p>
-              </div>
-
-              <form onSubmit={handleSaveStudioAnnouncement} className="space-y-2.5">
-                <textarea
-                  rows={2}
-                  value={announcementDraft}
-                  onChange={(e) => setAnnouncementDraft(e.target.value)}
-                  placeholder="Es. Sabato prossimo apertura straordinaria alle 8:30 oppure Ricordate le scarpe pulite di ricambio..."
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  {activeAnnouncement && (
-                    <button
-                      type="button"
-                      onClick={handleClearStudioAnnouncement}
-                      className="bg-zinc-950 border border-zinc-700 text-zinc-300 hover:text-rose-300 text-xs font-bold px-3.5 py-2 rounded-xl"
-                    >
-                      Rimuovi Avviso
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold px-4 py-2 rounded-xl"
-                  >
-                    Pubblica alle Atlete
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-              <div>
-                <h2 className="font-bold text-sm text-white flex items-center gap-2">
-                  <CalendarOff className="w-4 h-4 text-rose-400" /> Ferie & Chiusura Studio
-                </h2>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Blocca uno o più giorni (ponti, ferie, festività): le atlete non potranno prenotarsi nelle date selezionate.
-                </p>
-              </div>
-
-              <form onSubmit={handleAddHolidayRange} className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Dal giorno</label>
-                    <input
-                      type="date"
-                      required
-                      value={holidayForm.startDate}
-                      onChange={(e) =>
-                        setHolidayForm((prev) => ({
-                          ...prev,
-                          startDate: e.target.value,
-                          endDate: prev.endDate < e.target.value ? e.target.value : prev.endDate
-                        }))
-                      }
-                      className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Al giorno (incluso)</label>
-                    <input
-                      type="date"
-                      required
-                      min={holidayForm.startDate}
-                      value={holidayForm.endDate}
-                      onChange={(e) => setHolidayForm({ ...holidayForm, endDate: e.target.value })}
-                      className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Motivo (es. Ferie Estive, Festività...)"
-                    value={holidayForm.reason}
-                    onChange={(e) => setHolidayForm({ ...holidayForm, reason: e.target.value })}
-                    className="flex-1 bg-zinc-950 border border-zinc-800 text-white placeholder-zinc-500 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-rose-400"
-                  />
-                  <button
-                    type="submit"
-                    className="bg-rose-500 hover:bg-rose-400 text-white text-xs font-extrabold px-4 py-2 rounded-xl shrink-0"
-                  >
-                    Blocca Date
-                  </button>
-                </div>
-              </form>
-
-              {blockedDatesList.length > 0 && (
-                <div className="pt-2 border-t border-zinc-800 space-y-1.5">
-                  <p className="text-[11px] font-bold text-zinc-400">Giorni attualmente bloccati ({blockedDatesList.length}):</p>
-                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
-                    {blockedDatesList.map((b) => (
-                      <span
-                        key={b.date}
-                        className="inline-flex items-center gap-1.5 bg-rose-500/15 border border-rose-500/30 text-rose-200 text-[11px] font-semibold px-2.5 py-1 rounded-lg"
-                      >
-                        {formatDateIt(b.date)} ({b.reason})
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveBlockedDate(b.date)}
-                          className="text-rose-400 hover:text-white font-extrabold ml-0.5"
-                          title="Rimuovi blocco"
-                        >
-                          ✕
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
-              <h2 className="font-bold text-sm text-white mb-1">Capienza per Fascia Oraria</h2>
-              <p className="text-xs text-zinc-400 mb-3">
-                Scegli quante ragazze possono prenotare contemporaneamente la stessa ora (es. 2 per allenamenti in coppia).
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                {[1, 2, 3].map((cap) => (
-                  <button
-                    key={cap}
-                    onClick={() => {
-                      saveSettings({ ...coachSettings, maxAthletesPerSlot: cap });
-                      showToast(`Capienza impostata a ${cap} ${cap === 1 ? 'atleta' : 'atlete'} per ora!`);
-                    }}
-                    className={`py-2.5 rounded-xl text-xs font-bold border transition ${
-                      maxPerSlot === cap
-                        ? 'bg-amber-400 border-amber-400 text-zinc-950 shadow-sm'
-                        : 'bg-zinc-950 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
-                    }`}
-                  >
-                    {cap === 1 ? '1 Atleta (Singola)' : `${cap} Atlete / ora`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg">
-              <h2 className="font-bold text-sm text-white mb-1">Orari Prenotabili dalle Atlete (ogni 15 min)</h2>
-              <p className="text-xs text-zinc-400 mb-4">
-                Attiva gli orari di inizio lezione (es. 09:00, 09:15, 09:30...). Ogni fascia resta prenotabile fino a {maxPerSlot} {maxPerSlot === 1 ? 'atleta' : 'atlete'}.
-              </p>
-
-              <div className="space-y-5">
-                {[
-                  { idx: 1, label: 'Lunedì' },
-                  { idx: 2, label: 'Martedì' },
-                  { idx: 3, label: 'Mercoledì' },
-                  { idx: 4, label: 'Giovedì' },
-                  { idx: 5, label: 'Venerdì' },
-                  { idx: 6, label: 'Sabato' }
-                ].map((day) => {
-                  const activeSlots = coachSettings.availableSlots?.[day.idx] || [];
-                  return (
-                    <div key={day.idx} className="border-b border-zinc-800 pb-4 last:border-0">
-                      <div className="flex items-center justify-between mb-2">
-                        <p className="text-xs font-bold text-zinc-200">{day.label}</p>
-                        <span className="text-[11px] text-zinc-500">{activeSlots.length} attivi</span>
-                      </div>
-                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                        {DEFAULT_SLOTS.map((slot) => {
-                          const enabled = activeSlots.includes(slot);
-                          return (
+            {(activePersonalProfile.archivedWorkouts || []).length > 0 && (
+              <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
+                <h3 className="font-bold text-xs uppercase text-amber-400 flex items-center gap-1.5">
+                  <Archive className="w-4 h-4 text-amber-400" />
+                  Schede Archiviate ({activePersonalProfile.archivedWorkouts.length})
+                </h3>
+                <div className="divide-y divide-zinc-800">
+                  {activePersonalProfile.archivedWorkouts.map((arch) => {
+                    const isOpen = expandedArchiveId === arch.id;
+                    return (
+                      <div key={arch.id} className="py-2.5 first:pt-0 last:pb-0">
+                        <div className="flex items-center justify-between">
+                          <button
+                            onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
+                            className="text-left"
+                          >
+                            <p className="text-xs font-bold text-white">{arch.title}</p>
+                            <p className="text-[11px] text-zinc-500">
+                              Salvata il {formatDateIt(arch.archivedDate)} • {(arch.workouts || []).length} giorni
+                            </p>
+                          </button>
+                          <div className="flex items-center gap-2">
                             <button
-                              key={slot}
-                              onClick={() => toggleSlotForDay(day.idx, slot)}
-                              className={`py-1.5 rounded-lg text-xs font-semibold transition ${
-                                enabled
-                                  ? 'bg-amber-400 text-zinc-950 font-bold'
-                                  : 'bg-zinc-950 text-zinc-500 border border-zinc-800 hover:bg-zinc-800'
-                              }`}
+                              onClick={() => setExpandedArchiveId(isOpen ? null : arch.id)}
+                              className="text-xs font-semibold text-amber-400"
                             >
-                              {slot}
+                              {isOpen ? 'Chiudi' : 'Apri'}
                             </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="bg-zinc-900/90 rounded-2xl border border-zinc-800 p-4 shadow-lg space-y-3">
-              <h2 className="font-bold text-sm text-white">Password & Sicurezza Coach</h2>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={coachSettings.coachPassword}
-                  onChange={(e) => saveSettings({ ...coachSettings, coachPassword: e.target.value })}
-                  className="flex-1 bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-                />
-                <button
-                  onClick={() => showToast('Password aggiornata!')}
-                  className="bg-amber-400 text-zinc-950 text-xs font-extrabold px-4 rounded-xl"
-                >
-                  Salva
-                </button>
-              </div>
-              <div className="pt-2 border-t border-zinc-800">
-                <button
-                  onClick={handleLogout}
-                  className="w-full py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-2"
-                >
-                  <LogOut className="w-4 h-4 text-zinc-400" /> Esci dalla Console Coach
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-
-      <nav className="fixed bottom-0 inset-x-0 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 px-1 py-2.5 flex justify-around items-center z-40">
-        <button
-          onClick={() => setCoachTab('agenda')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-            coachTab === 'agenda' ? 'text-amber-400' : 'text-zinc-500'
-          }`}
-        >
-          <CalendarIcon className="w-5 h-5" />
-          Agenda
-        </button>
-        <button
-          onClick={() => setCoachTab('clients')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-            coachTab === 'clients' ? 'text-amber-400' : 'text-zinc-500'
-          }`}
-        >
-          <Users className="w-5 h-5" />
-          Atlete
-        </button>
-        <button
-          onClick={() => setCoachTab('videos')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-            coachTab === 'videos' ? 'text-amber-400' : 'text-zinc-500'
-          }`}
-        >
-          <Video className="w-5 h-5" />
-          Video
-        </button>
-        <button
-          onClick={() => setCoachTab('dashboard')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-            coachTab === 'dashboard' ? 'text-amber-400' : 'text-zinc-500'
-          }`}
-        >
-          <Activity className="w-5 h-5" />
-          Dashboard
-        </button>
-        <button
-          onClick={() => setCoachTab('barbell')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-            coachTab === 'barbell' ? 'text-amber-400' : 'text-zinc-500'
-          }`}
-        >
-          <Scale className="w-5 h-5" />
-          Bilanciere
-        </button>
-        <button
-          onClick={() => setCoachTab('settings')}
-          className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-            coachTab === 'settings' ? 'text-amber-400' : 'text-zinc-500'
-          }`}
-        >
-          <Settings className="w-5 h-5" />
-          Orari
-        </button>
-      </nav>
-
-      {showCheckInModal && activeClient && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveCheckIn} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-3.5 max-h-[90vh] overflow-y-auto shadow-2xl">
-            <div>
-              <h3 className="font-bold text-lg text-white">Check Foto 360° & Misure — {activeClient.name}</h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Carica le foto Frontale, Profilo e Posteriore insieme alle misure corporee.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Data Check</label>
-                <input
-                  type="date"
-                  required
-                  value={checkInForm.date}
-                  onChange={(e) => setCheckInForm({ ...checkInForm, date: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Peso (kg)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="Es. 58.5"
-                  value={checkInForm.weightKg}
-                  onChange={(e) => setCheckInForm({ ...checkInForm, weightKg: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Vita (cm)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  placeholder="66"
-                  value={checkInForm.waistCm}
-                  onChange={(e) => setCheckInForm({ ...checkInForm, waistCm: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Fianchi (cm)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  placeholder="96"
-                  value={checkInForm.hipsCm}
-                  onChange={(e) => setCheckInForm({ ...checkInForm, hipsCm: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Coscia (cm)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  placeholder="55"
-                  value={checkInForm.thighCm}
-                  onChange={(e) => setCheckInForm({ ...checkInForm, thighCm: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-2.5 py-2 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div className="bg-zinc-950 border border-dashed border-zinc-700 rounded-xl p-2 text-center">
-                <label className="block text-[10px] font-bold text-amber-400 mb-1">1. Frontale</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handlePhotoUpload('photoFront', e.target.files?.[0])}
-                  className="text-[9px] w-full text-zinc-400"
-                />
-                {checkInForm.photoFront && (
-                  <img src={checkInForm.photoFront} alt="Frontale" className="mt-1.5 h-20 w-full object-cover rounded-lg" />
-                )}
-              </div>
-              <div className="bg-zinc-950 border border-dashed border-zinc-700 rounded-xl p-2 text-center">
-                <label className="block text-[10px] font-bold text-amber-400 mb-1">2. Profilo</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handlePhotoUpload('photoSide', e.target.files?.[0])}
-                  className="text-[9px] w-full text-zinc-400"
-                />
-                {checkInForm.photoSide && (
-                  <img src={checkInForm.photoSide} alt="Profilo" className="mt-1.5 h-20 w-full object-cover rounded-lg" />
-                )}
-              </div>
-              <div className="bg-zinc-950 border border-dashed border-zinc-700 rounded-xl p-2 text-center">
-                <label className="block text-[10px] font-bold text-amber-400 mb-1">3. Posteriore</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handlePhotoUpload('photoBack', e.target.files?.[0])}
-                  className="text-[9px] w-full text-zinc-400"
-                />
-                {checkInForm.photoBack && (
-                  <img src={checkInForm.photoBack} alt="Posteriore" className="mt-1.5 h-20 w-full object-cover rounded-lg" />
-                )}
-              </div>
-            </div>
-
-            <input
-              placeholder="Commento coach (es. Ottima ricomposizione su fianchi e glutei)"
-              value={checkInForm.note}
-              onChange={(e) => setCheckInForm({ ...checkInForm, note: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs"
-            />
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowCheckInModal(false)} className="px-4 py-2 text-sm text-zinc-400">
-                Annulla
-              </button>
-              <button
-                type="submit"
-                disabled={uploadingPhoto}
-                className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl disabled:opacity-50"
-              >
-                {uploadingPhoto ? 'Ottimizzazione...' : 'Salva Check'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showBillingModal && activeClient && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleSaveBilling} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div>
-              <h3 className="font-bold text-lg text-white">Piano Mensile — {activeClient.name}</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Imposta pacchetto lezioni, lezioni già svolte, importo e scadenza.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Tot. Lezioni</label>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={billingForm.lessonsCount}
-                  onChange={(e) => setBillingForm({ ...billingForm, lessonsCount: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Già Usate</label>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  value={billingForm.lessonsUsed ?? 0}
-                  onChange={(e) => setBillingForm({ ...billingForm, lessonsUsed: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Importo (€)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="5"
-                  required
-                  value={billingForm.amount}
-                  onChange={(e) => setBillingForm({ ...billingForm, amount: e.target.value })}
-                  className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2.5 text-sm"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-zinc-400 mb-1">Data di scadenza</label>
-              <input
-                type="date"
-                required
-                value={billingForm.dueDate}
-                onChange={(e) => setBillingForm({ ...billingForm, dueDate: e.target.value })}
-                className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm font-semibold"
-              />
-            </div>
-
-            <label className="flex items-center gap-2 text-xs font-semibold text-zinc-300 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={billingForm.paid}
-                onChange={(e) => setBillingForm({ ...billingForm, paid: e.target.checked })}
-                className="rounded text-amber-400 focus:ring-amber-500"
-              />
-              Pagamento già saldato per questo mese
-            </label>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowBillingModal(false)} className="px-4 py-2 text-sm text-zinc-400">
-                Annulla
-              </button>
-              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
-                Salva Piano
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showArchiveModal && activeClient && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleArchiveCurrentPlan} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div>
-              <h3 className="font-bold text-lg text-white">Archivia Scheda Attuale</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Salva una copia completa della scheda attuale di <strong className="text-white">{activeClient.name}</strong> nello storico.
-              </p>
-            </div>
-            <input
-              required
-              placeholder="Nome scheda (es. Mesociclo Ottobre/Novembre)"
-              value={archiveTitle}
-              onChange={(e) => setArchiveTitle(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowArchiveModal(false)} className="px-4 py-2 text-sm text-zinc-400">
-                Annulla
-              </button>
-              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
-                Salva in Archivio
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showCoachHistoryModal && activeClient && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] flex flex-col shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg text-white">Storico Carichi — {activeClient.name}</h3>
-              <button onClick={() => setShowCoachHistoryModal(false)} className="text-xs text-zinc-400 font-semibold">
-                Chiudi
-              </button>
-            </div>
-
-            <select
-              value={selectedExerciseFilter}
-              onChange={(e) => setSelectedExerciseFilter(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2 text-xs font-semibold focus:outline-none"
-            >
-              <option value="ALL">Tutti gli esercizi ({activeClientHistory.length} registrazioni)</option>
-              {activeClientExerciseNames.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-
-            <div className="overflow-y-auto space-y-2 pr-1 flex-1">
-              {activeClientHistory.length === 0 ? (
-                <p className="text-xs text-zinc-500 py-4 text-center">
-                  Nessun carico ancora salvato.
-                </p>
-              ) : (
-                activeClientHistory
-                  .filter((h) => selectedExerciseFilter === 'ALL' || h.exerciseName === selectedExerciseFilter)
-                  .map((h) => (
-                    <div key={h.id} className="flex items-center justify-between bg-zinc-950 border border-zinc-800 p-3 rounded-xl text-xs">
-                      <div>
-                        <p className="font-bold text-white">{h.exerciseName}</p>
-                        <p className="text-zinc-500">{formatDateIt(h.date)} • Colpi: {h.reps}</p>
-                      </div>
-                      <span className="font-extrabold text-amber-400 bg-amber-500/15 px-2.5 py-1 rounded-lg">
-                        {h.weight} kg
-                      </span>
-                    </div>
-                  ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {pasteModalWorkoutId && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handlePasteWorkoutSubmit} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div>
-              <h3 className="font-bold text-lg text-white">Incolla Scheda da Testo</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Incolla gli esercizi (uno per riga) da WhatsApp, Note o Word. Se incolli più giorni insieme (es. "Giorno A..." e "Giorno B..."), li crea tutti in automatico!
-              </p>
-            </div>
-
-            <textarea
-              required
-              rows={7}
-              value={pastedText}
-              onChange={(e) => setPastedText(e.target.value)}
-              placeholder={`Esempio:\nHip Thrust Bilanciere 4x10 60kg rec 90s - pausa 2s\nSquat 4x8 50kg rec 90s\nLeg Curl 4x12 30kg rec 60s`}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-2xl p-3.5 text-xs font-mono focus:outline-none focus:border-amber-400"
-            />
-
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={replaceExistingOnPaste}
-                  onChange={(e) => setReplaceExistingOnPaste(e.target.checked)}
-                  className="rounded text-amber-400"
-                />
-                Sostituisci gli esercizi attuali
-              </label>
-
-              {replaceExistingOnPaste && (
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer pl-5">
-                  <input
-                    type="checkbox"
-                    checked={archiveBeforePaste}
-                    onChange={(e) => setArchiveBeforePaste(e.target.checked)}
-                    className="rounded text-amber-400"
-                  />
-                  Archivia prima automaticamente la vecchia scheda nello storico
-                </label>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPasteModalWorkoutId(null)}
-                className="px-4 py-2 text-sm text-zinc-400"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                className="bg-amber-400 hover:bg-amber-300 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl"
-              >
-                Importa Scheda
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showAddDayModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleAddWorkoutDay} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="font-bold text-lg text-white">Nuovo Giorno di Scheda</h3>
-            <input
-              required
-              placeholder="Nome giorno (es. Giorno B — Upper & Core)"
-              value={newDayName}
-              onChange={(e) => setNewDayName(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddDayModal(false)} className="px-4 py-2 text-sm text-zinc-400">
-                Annulla
-              </button>
-              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
-                Aggiungi Giorno
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showNewClientModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateClient} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="font-bold text-lg text-white">Aggiungi Nuova Atleta</h3>
-            <input
-              required
-              placeholder="Nome e Cognome (es. Chiara Verdi)"
-              value={newClientForm.name}
-              onChange={(e) => setNewClientForm({ ...newClientForm, name: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
-            />
-            <input
-              required
-              placeholder="Password personale (es. chiara123)"
-              value={newClientForm.password}
-              onChange={(e) => setNewClientForm({ ...newClientForm, password: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
-            />
-            <input
-              placeholder="Obiettivo (es. Glutei & Tonificazione)"
-              value={newClientForm.goal}
-              onChange={(e) => setNewClientForm({ ...newClientForm, goal: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
-            />
-            <div>
-              <label className="block text-[11px] font-semibold text-zinc-400 mb-1">
-                Arriva tramite "Porta un'Amica"? (Opzionale)
-              </label>
-              <select
-                value={newClientForm.referredByClientId}
-                onChange={(e) => setNewClientForm({ ...newClientForm, referredByClientId: e.target.value })}
-                className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
-              >
-                <option value="">Nessun codice invito</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Invitata da {c.name} ({getClientReferralCode(c)}) — accredita +1 seduta omaggio
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewClientModal(false)}
-                className="px-4 py-2 text-sm text-zinc-400"
-              >
-                Annulla
-              </button>
-              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
-                Crea Profilo
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showNewApptModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateAppointment} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="font-bold text-lg text-white">Nuovo Appuntamento</h3>
-            <select
-              value={newApptForm.clientId}
-              onChange={(e) => setNewApptForm({ ...newApptForm, clientId: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none"
-            >
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="date"
-                value={newApptForm.date}
-                onChange={(e) => setNewApptForm({ ...newApptForm, date: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
-              />
-              <input
-                type="time"
-                step="900"
-                value={newApptForm.time}
-                onChange={(e) => setNewApptForm({ ...newApptForm, time: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowNewApptModal(false)} className="px-4 py-2 text-sm text-zinc-400">
-                Annulla
-              </button>
-              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
-                Prenota
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {showAddExerciseModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleAddExercise} className="bg-zinc-900 border border-zinc-800 text-zinc-100 rounded-3xl max-w-md w-full p-6 space-y-3 shadow-2xl">
-            <h3 className="font-bold text-lg text-white">Nuovo Esercizio</h3>
-            <input
-              required
-              placeholder="Nome esercizio (es. Hip Thrust)"
-              value={newExForm.name}
-              onChange={(e) => setNewExForm({ ...newExForm, name: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                placeholder="Serie (4)"
-                value={newExForm.sets}
-                onChange={(e) => setNewExForm({ ...newExForm, sets: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-              <input
-                placeholder="Rip (10-12)"
-                value={newExForm.reps}
-                onChange={(e) => setNewExForm({ ...newExForm, reps: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-              <input
-                type="number"
-                step="0.5"
-                placeholder="Kg"
-                value={newExForm.weight}
-                onChange={(e) => setNewExForm({ ...newExForm, weight: e.target.value })}
-                className="bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-            </div>
-            <input
-              placeholder="Note tecniche (opzionale)"
-              value={newExForm.note}
-              onChange={(e) => setNewExForm({ ...newExForm, note: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-400"
-            />
-            <input
-              type="url"
-              placeholder="Link video YouTube specifico (opzionale)"
-              value={newExForm.videoUrl}
-              onChange={(e) => setNewExForm({ ...newExForm, videoUrl: e.target.value })}
-              className="w-full bg-zinc-950 border border-zinc-800 text-white rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-amber-400"
-            />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddExerciseModal(null)} className="px-4 py-2 text-sm text-zinc-400">
-                Annulla
-              </button>
-              <button type="submit" className="bg-amber-400 text-zinc-950 text-sm font-extrabold px-5 py-2 rounded-xl">
-                Aggiungi
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
-  );
-}
-<ul className="space-y-1">
+                            <button
+                              onClick={() => handleDeleteArchive(activePersonalProfile, arch.id)}
+                              className="p-1 text-zinc-500 hover:text-rose-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {isOpen && (
+                          <div className="mt-2.5 space-y-2.5 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
+                            {(arch.workouts || []).map((aw) => (
+                              <div key={aw.id}>
+                                <p className="text-xs font-bold text-amber-400 mb-1">{aw.dayName}</p>
+                                <ul className="space-y-1">
                                   {(aw.exercises || []).map((aex) => (
                                     <li key={aex.id} className="text-[11px] text-zinc-300 flex justify-between">
                                       <span>
